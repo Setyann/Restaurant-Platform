@@ -6,7 +6,9 @@ import { escapeHtml } from './utils/escapeHtml.js'
 import { hasFeature } from './utils/plans.js'
 import { addToCart, changeQty, cartCount, cartTotal } from './utils/cart.js'
 import { orderText as getOrderText, errorKey } from './utils/orderText.js'
-import { STATUS_STEPS, statusStep, isFinalStatus } from './utils/orderStatus.js'
+import { isFinalStatus } from './utils/orderStatus.js'
+import { renderStatusBar } from './views/guest/statusBar.js'
+import { el } from './ui/dom.js'
 import { parseTableToken } from './utils/tableToken.js'
 import { newRequestId, isUuid } from './utils/requestId.js'
 import { placeOrder, getOrderStatus } from './services/orderService.js'
@@ -372,42 +374,15 @@ function bindAddButtons() {
   })
 }
 
-function statusText(status) {
-  return orderText(`status_${status}`)
-}
-
-function statusBanner() {
-  const tracking = orderState.tracking
-  if (!tracking) return ''
-
-  const step = statusStep(tracking.status)
-  const finished = isFinalStatus(tracking.status)
-
-  const steps = tracking.status === 'cancelled'
-    ? ''
-    : `<ol class="order-steps">${STATUS_STEPS.map((status, index) => `
-        <li class="${index <= step ? 'done' : ''}">${escapeHtml(statusText(status))}</li>
-      `).join('')}</ol>`
-
-  return `
-    <aside class="order-status" role="status" data-status="${escapeHtml(tracking.status)}">
-      <div class="order-status-head">
-        <strong>${escapeHtml(orderText('orderNumber'))}${escapeHtml(tracking.number)}
-          · ${escapeHtml(orderText('table'))} ${escapeHtml(tracking.table)}</strong>
-        <span class="order-status-label">${escapeHtml(statusText(tracking.status))}</span>
-        ${finished ? `<button type="button" class="order-close" data-track-dismiss
-          aria-label="${escapeHtml(orderText('dismiss'))}">×</button>` : ''}
-      </div>
-      ${steps}
-    </aside>
-  `
-}
-
-function bindBanner(root) {
-  root.querySelector('[data-track-dismiss]')?.addEventListener('click', () => {
-    orderState.tracking = null
-    saveTracking()
-    renderOrderUI()
+function statusBannerNode() {
+  return renderStatusBar({
+    tracking: orderState.tracking,
+    orderText,
+    onDismiss: () => {
+      orderState.tracking = null
+      saveTracking()
+      renderOrderUI()
+    }
   })
 }
 
@@ -418,11 +393,12 @@ function renderOrderUI() {
   document.body.classList.toggle('has-tracking', Boolean(orderState.tracking))
 
   if (!canOrder) {
-    root.innerHTML = `
-      ${statusBanner()}
-      <p class="order-notice">${escapeHtml(orderText('scanToOrder'))}</p>
-    `
-    bindBanner(root)
+    root.replaceChildren(
+      ...[
+        statusBannerNode(),
+        el('p', { class: 'order-notice', text: orderText('scanToOrder') })
+      ].filter(Boolean)
+    )
     return
   }
 
@@ -513,8 +489,8 @@ function renderOrderUI() {
     `
   }
 
-  root.innerHTML = statusBanner() + bar + sheet
-  bindBanner(root)
+  root.replaceChildren(...[statusBannerNode()].filter(Boolean))
+  root.insertAdjacentHTML('beforeend', bar + sheet)
 
   root.querySelector('[data-cart-open]')?.addEventListener('click', () => {
     orderState.open = true
