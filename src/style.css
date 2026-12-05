@@ -1131,3 +1131,10 @@ body.has-tracking { padding-top: 5.5rem; }
   color: var(--color-disabled);
   font-size: var(--font-size-xs);
 }
+
+.cancel-root { position: fixed; inset: 0; z-index: 50; }
+.cancel-choices { display: grid; gap: 6px; margin: 12px 0; }
+.cancel-choice { text-align: left; padding: 10px 12px; background: transparent; border: 1px solid currentColor; border-radius: 8px; cursor: pointer; }
+.cancel-choice.selected { font-weight: 700; border-width: 2px; }
+.cancel-other { width: 100%; margin-bottom: 12px; }
+.cancel-actions { display: flex; gap: 8px; justify-content: flex-end; }

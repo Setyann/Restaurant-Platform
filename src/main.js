@@ -15,6 +15,7 @@ import { localizedText } from './utils/localizedText.js'
 import { renderMenuView } from './views/guest/menuView.js'
 import { renderNotice } from './views/guest/noticeView.js'
 import { renderCartBar, renderOrderSheet } from './views/guest/orderSheet.js'
+import { askCancelReason } from './views/guest/cancelDialog.js'
 
 const restaurantSlug = new URLSearchParams(
   window.location.search
@@ -207,12 +208,14 @@ function statusBannerNode() {
 async function cancelTracked() {
   const tracking = orderState.tracking
   if (!tracking?.canCancel) return
-  if (!window.confirm(orderText('confirmCancel'))) return
+
+  const reason = await askCancelReason(currentLanguage)
+  if (!reason) return
 
   orderState.trackError = ''
 
   try {
-    await guestCancelOrder(tracking.id, tracking.secret, null)
+    await guestCancelOrder(tracking.id, tracking.secret, reason)
   } catch (error) {
     console.error('Guest cancel failed:', error)
     orderState.trackError = orderText(errorKey(error.code))

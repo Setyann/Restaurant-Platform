@@ -34,6 +34,7 @@ export const ORDER_TEXT = {
     cancelOrder: 'Չեղարկել պատվերը',
     confirmCancel: 'Չեղարկե՞լ պատվերը։',
     cancelReasonLabel: 'Պատճառը՝',
+    errReasonRequired: 'Նշեք չեղարկման պատճառը։',
   },
   ru: {
     scanToOrder: 'Чтобы заказать, отсканируйте QR-код на вашем столе.',
@@ -69,6 +70,7 @@ export const ORDER_TEXT = {
     cancelOrder: 'Отменить заказ',
     confirmCancel: 'Отменить заказ?',
     cancelReasonLabel: 'Причина:',
+    errReasonRequired: 'Укажите причину отмены.',
   },
   en: {
     scanToOrder: 'Scan the QR code on your table to order.',
@@ -104,6 +106,7 @@ export const ORDER_TEXT = {
     cancelOrder: 'Cancel order',
     confirmCancel: 'Cancel this order?',
     cancelReasonLabel: 'Reason:',
+    errReasonRequired: 'Please give a reason for cancelling.',
   }
 }
 
@@ -121,6 +124,7 @@ const ERROR_KEYS = {
   restaurant_busy: 'errBusy',
   not_found: 'errNotFound',
   cancel_not_allowed: 'errCancelNotAllowed',
+  reason_required: 'errReasonRequired',
 }
 
 export function errorKey(code) {
