@@ -13,6 +13,8 @@ import { parseTableToken } from './utils/tableToken.js'
 import { newRequestId, isUuid } from './utils/requestId.js'
 import { placeOrder, getOrderStatus } from './services/orderService.js'
 import { renderFooter } from './views/guest/footerView.js'
+import { localizedText } from './utils/localizedText.js'
+import { renderMenuView } from './views/guest/menuView.js'
 
 const restaurantSlug = new URLSearchParams(
   window.location.search
@@ -141,237 +143,59 @@ function orderText(key) {
   return getOrderText(currentLanguage, key)
 }
 
-function addButton(item, variant) {
-  if (!canOrder) return ''
-
-  return `
-    <button
-      class="add-button"
-      type="button"
-      data-add-item="${escapeHtml(item.id)}"
-      ${variant ? `data-add-variant="${escapeHtml(variant.id)}"` : ''}
-      aria-label="${escapeHtml(orderText('add'))}"
-    >+</button>
-  `
+function localize(value) {
+  return localizedText(value, currentLanguage, defaultLanguage)
 }
 
-function renderItem(item) {
-  if (!item.isAvailable) return ''
+function setLanguage(code) {
+  if (!supportedLanguages.includes(code)) return
 
-  const variants = Array.isArray(item.variants)
-    ? item.variants
-    : []
+  currentLanguage = code
 
-  const priceContent = variants.length > 0
-    ? `
-      <ul class="menu-item-variants">
-        ${variants.map((variant) => `
-          <li class="menu-item-variant">
-            <span class="menu-item-variant-name">
-              ${getLocalizedText(variant.name)}
-            </span>
-            <span class="menu-item-buy">
-              <span class="menu-item-price">
-                ${escapeHtml(formatPrice(variant.price, variant.currency))}
-              </span>
-              ${addButton(item, variant)}
-            </span>
-          </li>
-        `).join('')}
-      </ul>
-    `
-    : `
-      <div class="menu-item-buy">
-        <span class="menu-item-price">
-          ${escapeHtml(formatPrice(item.price, item.currency))}
-        </span>
-        ${addButton(item)}
-      </div>
-    `
+  try {
+    localStorage.setItem(`restaurant-menu-language-${restaurant.slug}`, code)
+  } catch {
+    // Switching still works without storage.
+  }
 
-  return `
-    <article class="menu-item">
-      <div class="menu-item-content">
-        <h3>${getLocalizedText(item.name)}</h3>
-        <p>${getLocalizedText(item.description)}</p>
-        ${priceContent}
-      </div>
-    </article>
-  `
+  renderMenu()
 }
 
-function renderCategory(category) {
-  const items = menu.items
-    .filter((item) => item.categoryId === category.id)
-    .sort((a, b) => a.sortOrder - b.sortOrder)
-
-  const availableItems = items.filter((item) => item.isAvailable)
-
-  if (availableItems.length === 0) return ''
-
-  const subcategories = (menu.subcategories ?? [])
-    .filter((subcategory) => subcategory.parentCategoryId === category.id)
-    .sort((a, b) => a.sortOrder - b.sortOrder)
-
-  // Keep items without a subcategory visible for older menu data.
-  const uncategorizedItems = availableItems.filter(
-    (item) => !item.subcategoryId
-  )
-
-  const uncategorizedSection = uncategorizedItems.length > 0
-    ? `
-      <div class="menu-items">
-        ${uncategorizedItems.map(renderItem).join('')}
-      </div>
-    `
-    : ''
-
-  const subcategorySections = subcategories.map((subcategory) => {
-    const subcategoryItems = availableItems.filter(
-      (item) => item.subcategoryId === subcategory.id
-    )
-
-    if (subcategoryItems.length === 0) return ''
-
-    return `
-      <section class="menu-subcategory">
-        <h3 class="menu-subcategory-title">
-          ${getLocalizedText(subcategory.name)}
-        </h3>
-        <div class="menu-items">
-          ${subcategoryItems.map(renderItem).join('')}
-        </div>
-      </section>
-    `
-  }).join('')
-
-  return `
-    <section class="menu-category">
-      <h2>${getLocalizedText(category.name)}</h2>
-      ${uncategorizedSection}
-      ${subcategorySections}
-    </section>
-  `
-}
-
-function renderMenu() {
-  const categories = [...menu.categories]
-    .sort((a, b) => a.sortOrder - b.sortOrder)
-
-  const app = document.querySelector('#app')
-
-  app.innerHTML = `
-    <main class="app">
-      <header class="restaurant-header">
-        <span class="restaurant-label">RESTAURANT PLATFORM</span>
-        <h1>${getLocalizedText(restaurant.name)}</h1>
-        <p>
-          ${getLocalizedText(restaurant.description) ||
-            ({
-              hy: 'Թվային մենյու',
-              ru: 'Цифровое меню заведения',
-              en: 'Digital restaurant menu'
-            }[currentLanguage] || 'Digital restaurant menu')}
-        </p>
-      </header>
-
-      <nav class="language-switcher" aria-label="Язык меню">
-        ${supportedLanguages.map((code) => `
-          <button
-            class="language-button ${code === currentLanguage ? 'active' : ''}"
-            type="button"
-            data-language="${code}"
-            aria-pressed="${code === currentLanguage}"
-          >
-            ${code.toUpperCase()}
-          </button>
-        `).join('')}
-      </nav>
-
-      <div class="menu-content">
-        ${categories.map(renderCategory).join('') || `
-          <section class="menu-empty">
-            <h2>
-              ${
-                {
-                  hy: 'Մենյուն դեռ դատարկ է',
-                  ru: 'Меню пока пустое',
-                  en: 'The menu is empty'
-                }[currentLanguage]
-              }
-            </h2>
-            <p>
-              ${
-                {
-                  hy: 'Ուտեստները կհայտնվեն այստեղ ավելի ուշ։',
-                  ru: 'Блюда появятся здесь после добавления данных.',
-                  en: 'Dishes will appear here once added.'
-                }[currentLanguage]
-              }
-            </p>
-          </section>
-        `}
-      </div>
-
-      <div id="order-root"></div>
-    </main>
-  `
-
-  app.querySelector('main').append(
-    renderFooter({ info: menuData.info, language: currentLanguage, getLocalizedText })
-  )
-
-  app.querySelectorAll('[data-language]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const selectedLanguage = button.dataset.language
-
-      if (!supportedLanguages.includes(selectedLanguage)) return
-
-      currentLanguage = selectedLanguage
-
-      try {
-        localStorage.setItem(
-          `restaurant-menu-language-${restaurant.slug}`,
-          currentLanguage
-        )
-      } catch {
-        // Language switching still works without persistent storage.
-      }
-
-      renderMenu()
-    })
+function addItemToCart(item, variant) {
+  cart = addToCart(cart, {
+    itemId: item.id,
+    variantId: variant?.id ?? null,
+    name: item.name,
+    variantName: variant?.name ?? null,
+    price: variant ? variant.price : item.price,
+    currency: variant ? variant.currency : item.currency
   })
 
-  bindAddButtons()
+  orderState.error = ''
+  orderState.requestId = null
   renderOrderUI()
 }
 
-function bindAddButtons() {
-  if (!canOrder) return
-
-  app.querySelectorAll('[data-add-item]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const item = menu.items.find((entry) => entry.id === button.dataset.addItem)
-      if (!item) return
-
-      const variant = button.dataset.addVariant
-        ? (item.variants ?? []).find((entry) => entry.id === button.dataset.addVariant)
-        : null
-
-      cart = addToCart(cart, {
-        itemId: item.id,
-        variantId: variant?.id ?? null,
-        name: item.name,
-        variantName: variant?.name ?? null,
-        price: variant ? variant.price : item.price,
-        currency: variant ? variant.currency : item.currency
-      })
-
-      orderState.error = ''
-      orderState.requestId = null
-      renderOrderUI()
-    })
+function renderMenu() {
+  const main = renderMenuView({
+    restaurant,
+    menu,
+    language: currentLanguage,
+    supportedLanguages,
+    canOrder,
+    formatPrice,
+    orderText,
+    onLanguage: setLanguage,
+    onAdd: addItemToCart
   })
+
+  main.append(
+    el('div', { id: 'order-root' }),
+    renderFooter({ info: menuData.info, language: currentLanguage, getLocalizedText: localize })
+  )
+
+  app.replaceChildren(main)
+  renderOrderUI()
 }
 
 function statusBannerNode() {
