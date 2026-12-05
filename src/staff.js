@@ -1,12 +1,14 @@
 import './staff.css'
-import { supabase } from './services/supabaseClient.js'
+import * as service from './services/staffService.js'
 import { hasFeature } from './utils/plans.js'
-import { ACTIVE_STATUSES, nextStatus, canCancel } from './utils/orderStatus.js'
+import { nextStatus, canCancel } from './utils/orderStatus.js'
+import { el, clear } from './ui/dom.js'
+import { askCancelReason, STAFF_REASONS } from './views/common/cancelDialog.js'
 
 const slug = new URLSearchParams(window.location.search).get('restaurant') || 'demo'
 const POLL_MS = 5000
 const STAFF_ROLES = ['owner', 'staff']
-const NEXT_LABEL = { new: 'Accept', preparing: 'Ready', ready: 'Served' }
+const LABEL = { new: 'Accept', preparing: 'Ready', ready: 'Served' }
 
 const $ = (selector) => document.querySelector(selector)
 const loginView = $('#login-view')
@@ -21,13 +23,6 @@ let firstLoad = true
 let soundOn = false
 let audioContext = null
 const seenNewIds = new Set()
-
-function el(tag, className, text) {
-  const node = document.createElement(tag)
-  if (className) node.className = className
-  if (text !== undefined) node.textContent = text // textContent: no HTML injection
-  return node
-}
 
 function pickName(value) {
   if (!value || typeof value !== 'object') return ''
@@ -44,8 +39,8 @@ function formatMoney(amount, currency) {
   }
 }
 
-function formatTime(iso) {
-  return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+function formatTime(value) {
+  return new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 }
 
 function beep() {
@@ -69,6 +64,11 @@ function stopPolling() {
   timer = null
 }
 
+function startPolling() {
+  stopPolling()
+  timer = setInterval(() => { if (!document.hidden) refresh() }, POLL_MS)
+}
+
 function showLogin(message = '') {
   stopPolling()
   boardView.hidden = true
@@ -86,17 +86,11 @@ function showBoard(locked) {
 
 async function checkAccess(user) {
   try {
-    const { data: found, error } = await supabase
-      .from('restaurants').select('id, slug, plan').eq('slug', slug).maybeSingle()
-    if (error) throw error
+    const found = await service.findRestaurant(slug)
     if (!found) return showLogin('Restaurant not found.')
 
-    const { data: membership, error: memberError } = await supabase
-      .from('restaurant_members').select('role')
-      .eq('restaurant_id', found.id).eq('user_id', user.id).maybeSingle()
-    if (memberError) throw memberError
-
-    if (!membership || !STAFF_ROLES.includes(membership.role)) {
+    const role = await service.getMembershipRole(found.id, user.id)
+    if (!STAFF_ROLES.includes(role)) {
       return showLogin('This account has no access to this restaurant.')
     }
 
@@ -105,9 +99,8 @@ async function checkAccess(user) {
     showBoard(!allowed)
 
     if (allowed) {
-      await loadOrders()
-      stopPolling()
-      timer = setInterval(() => { if (!document.hidden) loadOrders() }, POLL_MS)
+      await refresh()
+      startPolling()
     }
   } catch (error) {
     console.error('Access check failed:', error)
@@ -115,33 +108,23 @@ async function checkAccess(user) {
   }
 }
 
-async function loadOrders() {
+async function refresh() {
   if (loading || !restaurant) return
   loading = true
 
   try {
-    const { data, error } = await supabase
-      .from('orders')
-      .select('id, order_number, table_label, note, status, currency, total, created_at, order_items(name, variant_name, quantity)')
-      .eq('restaurant_id', restaurant.id)
-      .in('status', ACTIVE_STATUSES)
-      .order('created_at', { ascending: true })
-      .limit(100)
-    if (error) throw error
+    const orders = await service.listActiveOrders(restaurant.id)
+    const newIds = orders.filter((order) => order.status === 'new').map((order) => order.id)
+    const fresh = new Set(firstLoad ? [] : newIds.filter((id) => !seenNewIds.has(id)))
 
-    const freshIds = data
-      .filter((order) => order.status === 'new' && !seenNewIds.has(order.id))
-      .map((order) => order.id)
+    if (fresh.size > 0) beep()
+    newIds.forEach((id) => seenNewIds.add(id))
 
-    if (!firstLoad && freshIds.length > 0) beep()
-    data.filter((order) => order.status === 'new').forEach((order) => seenNewIds.add(order.id))
-
-    renderBoard(data, new Set(firstLoad ? [] : freshIds))
+    renderBoard(orders, fresh)
     firstLoad = false
 
-    const newCount = data.filter((order) => order.status === 'new').length
-    document.title = newCount > 0 ? `(${newCount}) Orders` : 'Orders'
-    boardStatus.textContent = `Updated ${formatTime(new Date().toISOString())}`
+    document.title = newIds.length > 0 ? `(${newIds.length}) Orders` : 'Orders'
+    boardStatus.textContent = `Updated ${formatTime(new Date())}`
   } catch (error) {
     console.error('Loading orders failed:', error)
     boardStatus.textContent = 'Connection lost. Retrying…'
@@ -150,80 +133,78 @@ async function loadOrders() {
   }
 }
 
-function renderBoard(orders, freshIds) {
+function renderBoard(orders, fresh) {
   document.querySelectorAll('.column').forEach((column) => {
-    const status = column.dataset.status
     const cards = column.querySelector('.cards')
-    const list = orders.filter((order) => order.status === status)
-    cards.replaceChildren()
+    const list = orders.filter((order) => order.status === column.dataset.status)
+    clear(cards)
 
     if (list.length === 0) {
-      cards.append(el('p', 'empty', 'No orders'))
+      cards.append(el('p', { class: 'empty', text: 'No orders' }))
       return
     }
 
-    list.forEach((order) => cards.append(orderCard(order, freshIds.has(order.id))))
+    list.forEach((order) => cards.append(orderCard(order, fresh.has(order.id))))
   })
 }
 
 function orderCard(order, fresh) {
-  const card = el('article', fresh ? 'card fresh' : 'card')
+  const buttons = el('div', { class: 'card-buttons' }, [
+    canCancel(order.status)
+      ? el('button', {
+          type: 'button',
+          class: 'danger',
+          text: 'Cancel',
+          onclick: () => cancelOrder(order, buttons)
+        })
+      : null,
+    nextStatus(order.status)
+      ? el('button', {
+          type: 'button',
+          class: 'primary',
+          text: LABEL[order.status],
+          onclick: () => runChange(order.id, nextStatus(order.status), null, buttons)
+        })
+      : null
+  ])
 
-  const head = el('div', 'card-head')
-  head.append(el('strong', '', `#${order.order_number} · table ${order.table_label}`))
-  head.append(el('span', 'muted', formatTime(order.created_at)))
-  card.append(head)
-
-  const items = el('ul')
-  order.order_items.forEach((line) => {
-    const variant = pickName(line.variant_name)
-    items.append(el('li', '', `${line.quantity}× ${pickName(line.name)}${variant ? ` · ${variant}` : ''}`))
-  })
-  card.append(items)
-
-  if (order.note) card.append(el('p', 'note', order.note))
-
-  const foot = el('div', 'card-foot')
-  foot.append(el('span', 'muted', formatMoney(order.total, order.currency)))
-
-  const buttons = el('div', 'card-buttons')
-  const target = nextStatus(order.status)
-
-  if (canCancel(order.status)) {
-    const cancel = el('button', 'danger', 'Cancel')
-    cancel.type = 'button'
-    cancel.addEventListener('click', () => {
-      if (window.confirm(`Cancel order #${order.order_number}?`)) {
-        changeStatus(order.id, 'cancelled', buttons)
-      }
-    })
-    buttons.append(cancel)
-  }
-
-  if (target) {
-    const advance = el('button', 'primary', NEXT_LABEL[order.status])
-    advance.type = 'button'
-    advance.addEventListener('click', () => changeStatus(order.id, target, buttons))
-    buttons.append(advance)
-  }
-
-  foot.append(buttons)
-  card.append(foot)
-  return card
+  return el('article', { class: fresh ? 'card fresh' : 'card' }, [
+    el('div', { class: 'card-head' }, [
+      el('strong', { text: `#${order.order_number} · table ${order.table_label}` }),
+      el('span', { class: 'muted', text: formatTime(order.created_at) })
+    ]),
+    el('p', { class: 'muted', text: order.fulfillment === 'takeaway' ? 'Takeaway' : 'Dine-in' }),
+    el('ul', {}, order.order_items.map((line) => {
+      const variant = pickName(line.variant_name)
+      return el('li', {
+        text: `${line.quantity}× ${pickName(line.name)}${variant ? ` · ${variant}` : ''}`
+      })
+    })),
+    order.note ? el('p', { class: 'note', text: order.note }) : null,
+    el('div', { class: 'card-foot' }, [
+      el('span', { class: 'muted', text: formatMoney(order.total, order.currency) }),
+      buttons
+    ])
+  ])
 }
 
-async function changeStatus(orderId, status, buttons) {
+async function cancelOrder(order, buttons) {
+  const reason = await askCancelReason('en', STAFF_REASONS)
+  if (!reason) return
+  await runChange(order.id, 'cancelled', reason, buttons)
+}
+
+async function runChange(orderId, status, reason, buttons) {
   buttons.querySelectorAll('button').forEach((button) => { button.disabled = true })
 
   try {
-    const { error } = await supabase.rpc('set_order_status', { p_order: orderId, p_status: status })
-    if (error) throw error
+    await service.setOrderStatus(orderId, status, reason)
   } catch (error) {
     console.error('Status change failed:', error)
-    boardStatus.textContent = 'Could not change the status. Please refresh the page.'
+    boardStatus.textContent = `Could not change the status: ${error.message}`
   }
 
-  await loadOrders()
+  await refresh()
 }
 
 $('#login-form').addEventListener('submit', async (event) => {
@@ -233,12 +214,8 @@ $('#login-form').addEventListener('submit', async (event) => {
   loginStatus.textContent = 'Signing in…'
 
   try {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: $('#email').value.trim(),
-      password: $('#password').value
-    })
-    if (error) throw error
-    await checkAccess(data.user)
+    const user = await service.signIn($('#email').value.trim(), $('#password').value)
+    await checkAccess(user)
   } catch (error) {
     console.error('Login failed:', error)
     showLogin('Sign-in failed. Check your email and password.')
@@ -248,7 +225,7 @@ $('#login-form').addEventListener('submit', async (event) => {
 })
 
 $('#logout-button').addEventListener('click', async () => {
-  await supabase.auth.signOut()
+  await service.signOut()
   showLogin('You have signed out.')
 })
 
@@ -260,10 +237,10 @@ $('#sound-button').addEventListener('click', (event) => {
   if (soundOn) beep()
 })
 
-const { data: sessionData } = await supabase.auth.getSession()
+const user = await service.getSession()
 
-if (sessionData?.session?.user) {
-  await checkAccess(sessionData.session.user)
+if (user) {
+  await checkAccess(user)
 } else {
   showLogin()
 }

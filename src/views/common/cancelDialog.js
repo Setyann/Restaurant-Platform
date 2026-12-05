@@ -2,10 +2,18 @@ import { el } from '../../ui/dom.js'
 
 // Reasons a guest can pick. The text in the guest's language is what the
 // database stores as cancel_reason, so staff see it in the order history.
-const REASONS = [
+export const GUEST_REASONS = [
   { key: 'plans', hy: 'Փոխվել են պլանները', ru: 'Изменились планы', en: 'Plans changed' },
   { key: 'slow', hy: 'Շատ երկար է սպասել', ru: 'Слишком долго ждать', en: 'Taking too long' },
   { key: 'mistake', hy: 'Սխալ եմ պատվիրել', ru: 'Заказал(а) по ошибке', en: 'Ordered by mistake' },
+  { key: 'other', hy: 'Այլ', ru: 'Другое', en: 'Other' }
+]
+
+// Reasons staff pick when they cancel an order.
+export const STAFF_REASONS = [
+  { key: 'stock', hy: 'Սպառվել է', ru: 'Нет в наличии', en: 'Out of stock' },
+  { key: 'mistake', hy: 'Սխալ', ru: 'Ошибка в заказе', en: 'Order error' },
+  { key: 'technical', hy: 'Տեխնիկական խնդիր', ru: 'Техническая проблема', en: 'Technical issue' },
   { key: 'other', hy: 'Այլ', ru: 'Другое', en: 'Other' }
 ]
 
@@ -24,7 +32,7 @@ function text(key, language) {
 
 // Resolves with the reason text, or null if the guest keeps the order.
 // The confirm button stays disabled until a valid reason is chosen.
-export function askCancelReason(language) {
+export function askCancelReason(language, reasons = GUEST_REASONS) {
   return new Promise((resolve) => {
     let chosen = null
     let otherText = ''
@@ -33,7 +41,7 @@ export function askCancelReason(language) {
     function reasonText() {
       if (!chosen) return null
       if (chosen === 'other') return otherText.trim().slice(0, 300) || null
-      const reason = REASONS.find((entry) => entry.key === chosen)
+      const reason = reasons.find((entry) => entry.key === chosen)
       return reason[language] ?? reason.en
     }
 
@@ -55,7 +63,7 @@ export function askCancelReason(language) {
       if (event.key === 'Escape') finish(null)
     }
 
-    const choiceButtons = REASONS.map((reason) => el('button', {
+    const choiceButtons = reasons.map((reason) => el('button', {
       type: 'button',
       class: 'cancel-choice',
       'data-key': reason.key,

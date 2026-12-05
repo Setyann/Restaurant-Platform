@@ -15,7 +15,7 @@ import { localizedText } from './utils/localizedText.js'
 import { renderMenuView } from './views/guest/menuView.js'
 import { renderNotice } from './views/guest/noticeView.js'
 import { renderCartBar, renderOrderSheet } from './views/guest/orderSheet.js'
-import { askCancelReason } from './views/guest/cancelDialog.js'
+import { askCancelReason } from './views/common/cancelDialog.js'
 
 const restaurantSlug = new URLSearchParams(
   window.location.search
