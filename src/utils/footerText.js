@@ -2,15 +2,15 @@
 export const FOOTER_TEXT = {
   hy: {
     about: 'Մեր մասին', address: 'Հասցե', hours: 'Աշխատանքային ժամեր', phone: 'Հեռախոս',
-    email: 'Էլ. փոստ', website: 'Կայք', contact: 'Կապ', creator: 'Ստեղծող', platform: 'Մենյու՝ Restaurant Platform'
+    email: 'Էլ. փոստ', website: 'Կայք', contact: 'Կապ', platform: 'Մենյու՝ Restaurant Platform'
   },
   ru: {
     about: 'О ресторане', address: 'Адрес', hours: 'Часы работы', phone: 'Телефон',
-    email: 'Почта', website: 'Сайт', contact: 'Контакты', creator: 'Создатель', platform: 'Меню на платформе Restaurant Platform'
+    email: 'Почта', website: 'Сайт', contact: 'Контакты', platform: 'Меню на платформе Restaurant Platform'
   },
   en: {
     about: 'About', address: 'Address', hours: 'Hours', phone: 'Phone',
-    email: 'Email', website: 'Website', contact: 'Contact', creator: 'Created by', platform: 'Menu powered by Restaurant Platform'
+    email: 'Email', website: 'Website', contact: 'Contact', platform: 'Menu powered by Restaurant Platform'
   }
 }
 

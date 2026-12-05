@@ -12,7 +12,6 @@ import { newRequestId, isUuid } from './utils/requestId.js'
 import { placeOrder, getOrderStatus } from './services/orderService.js'
 import { safeHttpsUrl, telHref, mailtoHref, visibleInfo } from './utils/footer.js'
 import { footerText } from './utils/footerText.js'
-import { CREATOR } from './utils/creator.js'
 
 const restaurantSlug = new URLSearchParams(
   window.location.search
@@ -175,10 +174,6 @@ function renderFooter() {
       ` : ''}
       <div class="footer-bottom">
         <span>${escapeHtml(t('platform'))}</span>
-        <span>${escapeHtml(t('creator'))}
-          <a href="${escapeHtml(CREATOR.portfolio)}" target="_blank" rel="noopener noreferrer">${escapeHtml(CREATOR.name)}</a>
-          · <a href="${escapeHtml(CREATOR.github)}" target="_blank" rel="noopener noreferrer">GitHub</a>
-        </span>
       </div>
     </footer>
   `
