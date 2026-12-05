@@ -1,8 +1,6 @@
 import './style.css'
 import { getMenu } from './services/menuService.js'
 import { validateMenu } from './utils/validateMenu.js'
-import { getLocalizedText as localizeText } from './utils/getLocalizedText.js'
-import { escapeHtml } from './utils/escapeHtml.js'
 import { hasFeature } from './utils/plans.js'
 import { addToCart, changeQty, cartCount, cartTotal } from './utils/cart.js'
 import { orderText as getOrderText, errorKey } from './utils/orderText.js'
@@ -16,6 +14,7 @@ import { renderFooter } from './views/guest/footerView.js'
 import { localizedText } from './utils/localizedText.js'
 import { renderMenuView } from './views/guest/menuView.js'
 import { renderNotice } from './views/guest/noticeView.js'
+import { renderCartBar, renderOrderSheet } from './views/guest/orderSheet.js'
 
 const restaurantSlug = new URLSearchParams(
   window.location.search
@@ -109,10 +108,6 @@ function getInitialLanguage() {
 
 let currentLanguage = getInitialLanguage()
 
-function getLocalizedText(value) {
-  return localizeText(value, currentLanguage, defaultLanguage)
-}
-
 function formatPrice(price, currency) {
   return new Intl.NumberFormat(currentLanguage, {
     style: 'currency',
@@ -192,6 +187,24 @@ function statusBannerNode() {
   })
 }
 
+function openOrder() {
+  orderState.open = true
+  renderOrderUI()
+}
+
+function closeOrder() {
+  orderState.open = false
+  orderState.result = null
+  renderOrderUI()
+}
+
+function changeLine(key, delta) {
+  cart = changeQty(cart, key, delta)
+  orderState.requestId = null // a different order is a different submission
+  if (cart.length === 0) orderState.open = false
+  renderOrderUI()
+}
+
 function renderOrderUI() {
   const root = document.querySelector('#order-root')
   if (!root || !orderingEnabled) return
@@ -199,132 +212,43 @@ function renderOrderUI() {
   document.body.classList.toggle('has-tracking', Boolean(orderState.tracking))
 
   if (!canOrder) {
-    root.replaceChildren(
-      ...[
-        statusBannerNode(),
-        el('p', { class: 'order-notice', text: orderText('scanToOrder') })
-      ].filter(Boolean)
-    )
+    root.replaceChildren(...[
+      statusBannerNode(),
+      el('p', { class: 'order-notice', text: orderText('scanToOrder') })
+    ].filter(Boolean))
     return
   }
 
   const count = cartCount(cart)
   const currency = cart[0]?.currency
+  const total = cartTotal(cart)
 
-  const bar = count > 0 && !orderState.open
-    ? `
-      <div class="cart-bar">
-        <button type="button" class="cart-bar-button" data-cart-open>
-          <span>${escapeHtml(orderText('viewOrder'))} · ${count}</span>
-          <span>${escapeHtml(formatPrice(cartTotal(cart), currency))}</span>
-        </button>
-      </div>
-    `
-    : ''
+  const nodes = [statusBannerNode()]
 
-  let sheet = ''
-
-  if (orderState.open && orderState.result) {
-    const { number, total, currency: resultCurrency, table } = orderState.result
-
-    sheet = `
-      <div class="order-overlay" data-order-close></div>
-      <section class="order-sheet" role="dialog" aria-modal="true">
-        <h2>${escapeHtml(orderText('orderSent'))}</h2>
-        <p class="order-number">
-          ${escapeHtml(orderText('orderNumber'))}${escapeHtml(number)}
-        </p>
-        <p>${escapeHtml(orderText('table'))} ${escapeHtml(table)} ·
-          ${escapeHtml(formatPrice(total, resultCurrency))}</p>
-        <p>${escapeHtml(orderText('staffWillBring'))}</p>
-        <button type="button" class="order-submit" data-order-close>
-          ${escapeHtml(orderText('done'))}
-        </button>
-      </section>
-    `
-  } else if (orderState.open) {
-    sheet = `
-      <div class="order-overlay" data-order-close></div>
-      <section class="order-sheet" role="dialog" aria-modal="true"
-        aria-label="${escapeHtml(orderText('yourOrder'))}">
-        <header class="order-sheet-header">
-          <h2>${escapeHtml(orderText('yourOrder'))}</h2>
-          <button type="button" class="order-close" data-order-close
-            aria-label="${escapeHtml(orderText('close'))}">×</button>
-        </header>
-
-        <ul class="order-lines">
-          ${cart.map((line) => `
-            <li class="order-line">
-              <div class="order-line-name">
-                ${getLocalizedText(line.name)}${line.variantName
-                  ? ` · ${getLocalizedText(line.variantName)}`
-                  : ''}
-              </div>
-              <div class="order-line-controls">
-                <button type="button" data-qty="${escapeHtml(line.key)}"
-                  data-delta="-1" aria-label="−">−</button>
-                <span>${line.qty}</span>
-                <button type="button" data-qty="${escapeHtml(line.key)}"
-                  data-delta="1" aria-label="+">+</button>
-              </div>
-              <span class="order-line-price">
-                ${escapeHtml(formatPrice(line.price * line.qty, line.currency))}
-              </span>
-            </li>
-          `).join('')}
-        </ul>
-
-        <label class="order-field">
-          <span>${escapeHtml(orderText('comment'))}</span>
-          <textarea id="order-note" maxlength="300" rows="2">${escapeHtml(orderState.note)}</textarea>
-        </label>
-
-        <p class="order-error" role="alert">${escapeHtml(orderState.error)}</p>
-
-        <div class="order-total">
-          <span>${escapeHtml(orderText('total'))}</span>
-          <strong>${escapeHtml(formatPrice(cartTotal(cart), currency))}</strong>
-        </div>
-
-        <button type="button" class="order-submit" id="order-submit"
-          ${orderState.sending ? 'disabled' : ''}>
-          ${escapeHtml(orderText(orderState.sending ? 'sending' : 'send'))}
-        </button>
-      </section>
-    `
+  if (count > 0 && !orderState.open) {
+    nodes.push(renderCartBar({ count, total, currency, formatPrice, orderText, onOpen: openOrder }))
   }
 
-  root.replaceChildren(...[statusBannerNode()].filter(Boolean))
-  root.insertAdjacentHTML('beforeend', bar + sheet)
+  if (orderState.open) {
+    nodes.push(...renderOrderSheet({
+      result: orderState.result,
+      cart,
+      note: orderState.note,
+      error: orderState.error,
+      sending: orderState.sending,
+      total,
+      currency,
+      formatPrice,
+      orderText,
+      getLocalizedText: localize,
+      onClose: closeOrder,
+      onQty: changeLine,
+      onNote: (value) => { orderState.note = value },
+      onSubmit: submitOrder
+    }))
+  }
 
-  root.querySelector('[data-cart-open]')?.addEventListener('click', () => {
-    orderState.open = true
-    renderOrderUI()
-  })
-
-  root.querySelectorAll('[data-order-close]').forEach((element) => {
-    element.addEventListener('click', () => {
-      orderState.open = false
-      orderState.result = null
-      renderOrderUI()
-    })
-  })
-
-  root.querySelectorAll('[data-qty]').forEach((button) => {
-    button.addEventListener('click', () => {
-      cart = changeQty(cart, button.dataset.qty, Number(button.dataset.delta))
-      orderState.requestId = null // a different order is a different submission
-      if (cart.length === 0) orderState.open = false
-      renderOrderUI()
-    })
-  })
-
-  root.querySelector('#order-note')?.addEventListener('input', (event) => {
-    orderState.note = event.target.value
-  })
-
-  root.querySelector('#order-submit')?.addEventListener('click', submitOrder)
+  root.replaceChildren(...nodes.filter(Boolean))
 }
 
 async function submitOrder() {
