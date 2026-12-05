@@ -35,6 +35,17 @@ export const ORDER_TEXT = {
     confirmCancel: 'Չեղարկե՞լ պատվերը։',
     cancelReasonLabel: 'Պատճառը՝',
     errReasonRequired: 'Նշեք չեղարկման պատճառը։',
+    reviewTitle: 'Գնահատեք ձեր այցը',
+    reviewRestaurant: 'Ռեստորան',
+    reviewMenu: 'Մենյու',
+    reviewRatingLabel: 'Գնահատական',
+    reviewTextLabel: 'Մեկնաբանություն (ոչ պարտադիր)',
+    reviewMenuNote: 'Մենյուի մասին՝ QR-մենյուն և ռեստորանը տարբեր բաներ են։ Խոհանոցի աշխատանքի մասին գնահատականը գրեք ռեստորանի բաժնում։',
+    reviewSend: 'Ուղարկել գնահատականը',
+    reviewSent: 'Շնորհակալություն գնահատականի համար։',
+    reviewAlready: 'Դուք արդեն գնահատել եք այս պատվերը։',
+    reviewNotYet: 'Գնահատականը հասանելի կլինի պատվերը մատուցելուց հետո։',
+    reviewOpen: 'Գնահատել',
   },
   ru: {
     scanToOrder: 'Чтобы заказать, отсканируйте QR-код на вашем столе.',
@@ -71,6 +82,17 @@ export const ORDER_TEXT = {
     confirmCancel: 'Отменить заказ?',
     cancelReasonLabel: 'Причина:',
     errReasonRequired: 'Укажите причину отмены.',
+    reviewTitle: 'Оцените ваш визит',
+    reviewRestaurant: 'Ресторан',
+    reviewMenu: 'Меню',
+    reviewRatingLabel: 'Оценка',
+    reviewTextLabel: 'Комментарий (необязательно)',
+    reviewMenuNote: 'Отзыв о меню: QR-меню и ресторан — разные вещи. Оценку работы кухни пишите в отзыве о ресторане.',
+    reviewSend: 'Отправить отзыв',
+    reviewSent: 'Спасибо за отзыв!',
+    reviewAlready: 'Вы уже оставили отзыв на этот заказ.',
+    reviewNotYet: 'Оставить отзыв можно после того, как заказ будет подан.',
+    reviewOpen: 'Оценить',
   },
   en: {
     scanToOrder: 'Scan the QR code on your table to order.',
@@ -107,6 +129,17 @@ export const ORDER_TEXT = {
     confirmCancel: 'Cancel this order?',
     cancelReasonLabel: 'Reason:',
     errReasonRequired: 'Please give a reason for cancelling.',
+    reviewTitle: 'Rate your visit',
+    reviewRestaurant: 'Restaurant',
+    reviewMenu: 'Menu',
+    reviewRatingLabel: 'Rating',
+    reviewTextLabel: 'Comment (optional)',
+    reviewMenuNote: 'Menu review: the QR menu and the restaurant are different things. Comments on the kitchen belong in the restaurant review.',
+    reviewSend: 'Send review',
+    reviewSent: 'Thank you for your review!',
+    reviewAlready: 'You have already reviewed this order.',
+    reviewNotYet: 'You can leave a review once the order is served.',
+    reviewOpen: 'Review',
   }
 }
 
@@ -125,6 +158,8 @@ const ERROR_KEYS = {
   not_found: 'errNotFound',
   cancel_not_allowed: 'errCancelNotAllowed',
   reason_required: 'errReasonRequired',
+  review_not_allowed: 'reviewNotYet',
+  already_reviewed: 'reviewAlready',
 }
 
 export function errorKey(code) {
