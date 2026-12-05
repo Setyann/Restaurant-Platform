@@ -16,6 +16,8 @@ import { renderMenuView } from './views/guest/menuView.js'
 import { renderNotice } from './views/guest/noticeView.js'
 import { renderCartBar, renderOrderSheet } from './views/guest/orderSheet.js'
 import { askCancelReason } from './views/common/cancelDialog.js'
+import { renderReviewForm } from './views/guest/reviewForm.js'
+import { submitReviews } from './services/orderService.js'
 
 const restaurantSlug = new URLSearchParams(
   window.location.search
@@ -96,6 +98,8 @@ const orderState = {
   note: '',
   requestId: null,
   trackError: '',
+  reviewOpen: false,
+  reviewSent: false,
   tracking: orderingEnabled ? loadTracking() : null
 }
 
@@ -200,7 +204,8 @@ function statusBannerNode() {
       saveTracking()
       renderOrderUI()
     },
-    onCancel: cancelTracked
+    onCancel: cancelTracked,
+    onReview: openReview
   })
 }
 
@@ -222,6 +227,33 @@ async function cancelTracked() {
   }
 
   await refreshTracking({ force: true })
+}
+
+function openReview() {
+  orderState.reviewOpen = true
+  renderOrderUI()
+}
+
+function closeReview() {
+  orderState.reviewOpen = false
+  renderOrderUI()
+}
+
+async function sendReview(payload) {
+  const tracking = orderState.tracking
+  if (!tracking) return
+
+  try {
+    await submitReviews(tracking.id, tracking.secret, payload)
+    orderState.reviewOpen = false
+    orderState.reviewSent = true
+  } catch (error) {
+    console.error('Review failed:', error)
+    orderState.trackError = orderText(errorKey(error.code))
+    orderState.reviewOpen = false
+  }
+
+  renderOrderUI()
 }
 
 function openOrder() {
@@ -282,6 +314,14 @@ function renderOrderUI() {
       onQty: changeLine,
       onNote: (value) => { orderState.note = value },
       onSubmit: submitOrder
+    }))
+  }
+
+  if (orderState.reviewOpen) {
+    nodes.push(renderReviewForm({
+      orderText,
+      onClose: closeReview,
+      onSubmit: sendReview
     }))
   }
 

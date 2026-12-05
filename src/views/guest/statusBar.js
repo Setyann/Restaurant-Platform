@@ -2,7 +2,7 @@ import { el } from '../../ui/dom.js'
 import { STATUS_STEPS, statusStep, isFinalStatus } from '../../utils/orderStatus.js'
 
 // Order status bar above the menu. Every value goes through textContent.
-export function renderStatusBar({ tracking, orderText, error, onDismiss, onCancel }) {
+export function renderStatusBar({ tracking, orderText, error, onDismiss, onCancel, onReview }) {
   if (!tracking) return null
 
   const finished = isFinalStatus(tracking.status)
@@ -33,6 +33,16 @@ export function renderStatusBar({ tracking, orderText, error, onDismiss, onCance
       })
     : null
 
+  const canReview = tracking.status === 'served' || tracking.status === 'cancelled'
+  const reviewButton = canReview
+    ? el('button', {
+        type: 'button',
+        class: 'order-review-button',
+        text: orderText('reviewOpen'),
+        onclick: onReview
+      })
+    : null
+
   return el('aside', {
     class: 'order-status',
     role: 'status',
@@ -59,6 +69,7 @@ export function renderStatusBar({ tracking, orderText, error, onDismiss, onCance
     steps,
     reason,
     cancelButton,
+    reviewButton,
     error ? el('p', { class: 'order-error', role: 'alert', text: error }) : null
   ])
 }

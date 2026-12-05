@@ -39,6 +39,21 @@ export async function guestCancelOrder(orderId, secret, reason) {
   if (error) throw toAppError(error)
 }
 
+// Guest reviews. Allowed once the order is served or cancelled.
+// Either rating may be omitted; the menu review is optional.
+export async function submitReviews(orderId, secret, { restaurant, menu }) {
+  const { error } = await supabase.rpc('submit_reviews', {
+    p_order: orderId,
+    p_secret: secret,
+    p_restaurant_rating: restaurant?.rating ?? null,
+    p_restaurant_text: restaurant?.text ?? null,
+    p_menu_rating: menu?.rating ?? null,
+    p_menu_text: menu?.text ?? null
+  })
+
+  if (error) throw toAppError(error)
+}
+
 function toAppError(error) {
   const failure = new Error(error.message)
   failure.code = parseOrderError(error)
