@@ -15,6 +15,7 @@ import { placeOrder, getOrderStatus } from './services/orderService.js'
 import { renderFooter } from './views/guest/footerView.js'
 import { localizedText } from './utils/localizedText.js'
 import { renderMenuView } from './views/guest/menuView.js'
+import { renderNotice } from './views/guest/noticeView.js'
 
 const restaurantSlug = new URLSearchParams(
   window.location.search
@@ -23,19 +24,9 @@ const restaurantSlug = new URLSearchParams(
 const menuData = await getMenu(restaurantSlug)
 const app = document.querySelector('#app')
 
-if (!menuData) {
-  app.innerHTML = `
-    <main class="app">
-      <section class="menu-empty">
-        <h1>Restaurant not found</h1>
-        <p>
-          This restaurant does not exist or its menu is unavailable.
-        </p>
-      </section>
-    </main>
-  `
-
-  throw new Error(`Restaurant not found: ${restaurantSlug}`)
+if (menuData.status !== 'ok') {
+  app.replaceChildren(renderNotice(menuData.status))
+  throw new Error(`Menu not loaded: ${menuData.status}`)
 }
 
 const { restaurant, menu } = menuData
@@ -44,16 +35,7 @@ const validationErrors = validateMenu({ restaurant, menu })
 
 if (validationErrors.length > 0) {
   console.error('Menu validation failed:', validationErrors)
-
-  document.querySelector('#app').innerHTML = `
-    <main class="app">
-      <section class="menu-empty">
-        <h1>Ошибка данных меню</h1>
-        <p>Проверьте JSON-файл меню и исправьте ошибки.</p>
-      </section>
-    </main>
-  `
-
+  app.replaceChildren(renderNotice('invalid'))
   throw new Error('Menu validation failed.')
 }
 
