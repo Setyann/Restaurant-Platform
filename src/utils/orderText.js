@@ -28,7 +28,12 @@ export const ORDER_TEXT = {
     total: 'Ընդամենը',
     errGeneric: 'Չհաջողվեց ուղարկել պատվերը։ Փորձեք կրկին։',
     errUnavailable: 'Որոշ ուտեստներ այլևս հասանելի չեն։ Թարմացրեք էջը։',
-    errClosed: 'Առցանց պատվերը հասանելի չէ։'
+    errClosed: 'Առցանց պատվերը հասանելի չէ։',
+    errNotFound: 'Պատվերը չի գտնվել։',
+    errCancelNotAllowed: 'Այս պատվերը այլևս հնարավոր չէ չեղարկել։',
+    cancelOrder: 'Չեղարկել պատվերը',
+    confirmCancel: 'Չեղարկե՞լ պատվերը։',
+    cancelReasonLabel: 'Պատճառը՝',
   },
   ru: {
     scanToOrder: 'Чтобы заказать, отсканируйте QR-код на вашем столе.',
@@ -58,7 +63,12 @@ export const ORDER_TEXT = {
     total: 'Итого',
     errGeneric: 'Не удалось отправить заказ. Попробуйте ещё раз.',
     errUnavailable: 'Некоторые блюда больше недоступны. Обновите страницу.',
-    errClosed: 'Онлайн-заказ сейчас недоступен.'
+    errClosed: 'Онлайн-заказ сейчас недоступен.',
+    errNotFound: 'Заказ не найден.',
+    errCancelNotAllowed: 'Этот заказ уже нельзя отменить.',
+    cancelOrder: 'Отменить заказ',
+    confirmCancel: 'Отменить заказ?',
+    cancelReasonLabel: 'Причина:',
   },
   en: {
     scanToOrder: 'Scan the QR code on your table to order.',
@@ -88,7 +98,12 @@ export const ORDER_TEXT = {
     total: 'Total',
     errGeneric: 'Could not send the order. Please try again.',
     errUnavailable: 'Some dishes are no longer available. Please refresh the page.',
-    errClosed: 'Online ordering is currently unavailable.'
+    errClosed: 'Online ordering is currently unavailable.',
+    errNotFound: 'Order not found.',
+    errCancelNotAllowed: 'This order can no longer be cancelled.',
+    cancelOrder: 'Cancel order',
+    confirmCancel: 'Cancel this order?',
+    cancelReasonLabel: 'Reason:',
   }
 }
 
@@ -103,7 +118,9 @@ const ERROR_KEYS = {
   invalid_table_token: 'errBadTable',
   table_busy: 'errTableBusy',
   rate_limited: 'errRate',
-  restaurant_busy: 'errBusy'
+  restaurant_busy: 'errBusy',
+  not_found: 'errNotFound',
+  cancel_not_allowed: 'errCancelNotAllowed',
 }
 
 export function errorKey(code) {

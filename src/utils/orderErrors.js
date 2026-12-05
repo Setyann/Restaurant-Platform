@@ -1,13 +1,16 @@
 const KNOWN_CODES = [
+  'restaurant_not_found',
   'plan_not_allowed',
   'item_unavailable',
   'invalid_table_token',
   'invalid_items',
+  'invalid_request',
   'menu_not_published',
-  'restaurant_not_found',
   'table_busy',
   'rate_limited',
-  'restaurant_busy'
+  'restaurant_busy',
+  'cancel_not_allowed',
+  'not_found'
 ]
 
 // Postgres exceptions arrive as error.message containing our code.

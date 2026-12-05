@@ -9,7 +9,7 @@ import { renderStatusBar } from './views/guest/statusBar.js'
 import { el } from './ui/dom.js'
 import { parseTableToken } from './utils/tableToken.js'
 import { newRequestId, isUuid } from './utils/requestId.js'
-import { placeOrder, getOrderStatus } from './services/orderService.js'
+import { placeOrder, getGuestOrder, guestCancelOrder } from './services/orderService.js'
 import { renderFooter } from './views/guest/footerView.js'
 import { localizedText } from './utils/localizedText.js'
 import { renderMenuView } from './views/guest/menuView.js'
@@ -52,8 +52,21 @@ document.body.classList.toggle('has-ordering', canOrder)
 function loadTracking() {
   try {
     const saved = JSON.parse(localStorage.getItem(TRACK_KEY) ?? 'null')
-    if (saved && isUuid(saved.id) && Date.now() - saved.savedAt < TRACK_MAX_AGE_MS) {
-      return { id: saved.id, number: saved.number, table: saved.table, status: saved.status }
+    if (
+      saved &&
+      isUuid(saved.id) &&
+      typeof saved.secret === 'string' &&
+      Date.now() - saved.savedAt < TRACK_MAX_AGE_MS
+    ) {
+      return {
+        id: saved.id,
+        number: saved.number,
+        table: saved.table,
+        status: saved.status,
+        secret: saved.secret,
+        canCancel: false,
+        cancelReason: ''
+      }
     }
   } catch {
     // storage unavailable: tracking just won't survive a reload
@@ -81,6 +94,7 @@ const orderState = {
   result: null,
   note: '',
   requestId: null,
+  trackError: '',
   tracking: orderingEnabled ? loadTracking() : null
 }
 
@@ -179,12 +193,32 @@ function statusBannerNode() {
   return renderStatusBar({
     tracking: orderState.tracking,
     orderText,
+    error: orderState.trackError,
     onDismiss: () => {
       orderState.tracking = null
       saveTracking()
       renderOrderUI()
-    }
+    },
+    onCancel: cancelTracked
   })
+}
+
+// Temporary: a plain confirmation. The reason field comes in the next step.
+async function cancelTracked() {
+  const tracking = orderState.tracking
+  if (!tracking?.canCancel) return
+  if (!window.confirm(orderText('confirmCancel'))) return
+
+  orderState.trackError = ''
+
+  try {
+    await guestCancelOrder(tracking.id, tracking.secret, null)
+  } catch (error) {
+    console.error('Guest cancel failed:', error)
+    orderState.trackError = orderText(errorKey(error.code))
+  }
+
+  await refreshTracking({ force: true })
 }
 
 function openOrder() {
@@ -274,13 +308,18 @@ async function submitOrder() {
       currency: result.currency,
       table: result.table_label
     }
-    orderState.tracking = {
-      id: result.order_id,
-      number: result.order_number,
-      table: result.table_label,
-      status: 'new'
+    if (result.guest_secret) {
+      orderState.tracking = {
+        id: result.order_id,
+        number: result.order_number,
+        table: result.table_label,
+        status: 'new',
+        secret: result.guest_secret,
+        canCancel: true,
+        cancelReason: ''
+      }
+      saveTracking()
     }
-    saveTracking()
     cart = []
     orderState.note = ''
     orderState.requestId = null
@@ -293,25 +332,36 @@ async function submitOrder() {
   }
 }
 
-async function refreshTracking() {
+async function refreshTracking({ force = false } = {}) {
   const tracking = orderState.tracking
   if (!tracking || isFinalStatus(tracking.status)) return
 
   try {
-    const data = await getOrderStatus(tracking.id)
+    const data = await getGuestOrder(tracking.id, tracking.secret)
 
-    if (!data) {
+    const before = JSON.stringify([tracking.status, tracking.canCancel, tracking.cancelReason])
+    tracking.status = data.status
+    tracking.canCancel = Boolean(data.can_cancel)
+    tracking.cancelReason = data.cancel_reason ?? ''
+    const after = JSON.stringify([tracking.status, tracking.canCancel, tracking.cancelReason])
+
+    // Re-render only when something changed: a re-render every 5 seconds
+    // would reset the comment field and any button the guest is pressing.
+    if (force || before !== after) {
+      if (before !== after) orderState.trackError = ''
+      saveTracking()
+      renderOrderUI()
+    }
+  } catch (error) {
+    if (error.code === 'not_found') {
+      // Order is gone or the secret does not match: stop tracking it.
       orderState.tracking = null
-    } else if (data.status !== tracking.status) {
-      tracking.status = data.status
-    } else {
+      orderState.trackError = ''
+      saveTracking()
+      renderOrderUI()
       return
     }
-
-    saveTracking()
-    renderOrderUI()
-  } catch (error) {
-    console.error('Status refresh failed:', error) // keep the last known status
+    console.error('Status refresh failed:', error)
   }
 }
 

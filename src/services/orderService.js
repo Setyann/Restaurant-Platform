@@ -2,8 +2,7 @@ import { supabase } from './supabaseClient.js'
 import { toOrderItems, normalizeNote } from '../utils/cart.js'
 import { parseOrderError } from '../utils/orderErrors.js'
 
-// Guest side. The database checks the plan and the table token, recalculates prices
-// and applies the anti-spam limits. requestId makes a retry safe (no duplicate order).
+// Creates the order. The database returns guest_secret once; the caller must keep it.
 export async function placeOrder({ slug, token, note, cart, requestId }) {
   const { data, error } = await supabase.rpc('place_order', {
     p_slug: slug,
@@ -13,18 +12,34 @@ export async function placeOrder({ slug, token, note, cart, requestId }) {
     p_request_id: requestId
   })
 
-  if (error) {
-    const failure = new Error(error.message)
-    failure.code = parseOrderError(error)
-    throw failure
-  }
-
+  if (error) throw toAppError(error)
   return data
 }
 
-// Anyone who knows the order id can read its status (the id is a random UUID).
-export async function getOrderStatus(orderId) {
-  const { data, error } = await supabase.rpc('get_order_status', { p_order: orderId })
-  if (error) throw error
+// Reads the order. The secret proves the caller created it; a wrong secret
+// and a missing order give the same error.
+export async function getGuestOrder(orderId, secret) {
+  const { data, error } = await supabase.rpc('get_guest_order', {
+    p_order: orderId,
+    p_secret: secret
+  })
+
+  if (error) throw toAppError(error)
   return data
+}
+
+export async function guestCancelOrder(orderId, secret, reason) {
+  const { error } = await supabase.rpc('guest_cancel_order', {
+    p_order: orderId,
+    p_secret: secret,
+    p_reason: reason ?? null
+  })
+
+  if (error) throw toAppError(error)
+}
+
+function toAppError(error) {
+  const failure = new Error(error.message)
+  failure.code = parseOrderError(error)
+  return failure
 }
