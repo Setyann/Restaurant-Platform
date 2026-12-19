@@ -11,6 +11,7 @@ let restaurant = null
 let user = null
 let role = null
 let menuId = null
+let menuInfo = null
 let data = { categories: [], subcategories: [], items: [], variants: [] }
 
 // ---------- tiny DOM helper: everything is built with textContent, never innerHTML ----------
@@ -118,8 +119,8 @@ function i18nField(title, value, multiline) {
   const inputs = LANGUAGES.map((language) => ({
     language,
     control: multiline
-      ? el('textarea', { rows: 2, maxlength: 600 }, value?.[language] ?? '')
-      : el('input', { type: 'text', maxlength: 120, value: value?.[language] ?? '' })
+      ? el('textarea', { rows: 2, maxlength: 1500 }, value?.[language] ?? '')
+      : el('input', { type: 'text', maxlength: 300, value: value?.[language] ?? '' })
   }))
 
   return {
@@ -130,7 +131,7 @@ function i18nField(title, value, multiline) {
   }
 }
 
-function buildForm(spec, { onSave, onDelete, saveLabel = 'Save' }) {
+function buildForm(spec, { onSave, onDelete, saveLabel = 'Save', deleteText = 'Delete? This cannot be undone.' }) {
   const readers = []
   const form = el('form', { class: 'entity-form' })
 
@@ -140,7 +141,7 @@ function buildForm(spec, { onSave, onDelete, saveLabel = 'Save' }) {
       const part = i18nField(field.label, field.value, long)
       form.append(part.node)
       readers.push([field.key, () => buildI18n(part.read(), {
-        required: field.required, maxLength: long ? 600 : 120
+        required: field.required, maxLength: long ? 1500 : 300
       })])
     } else if (field.kind === 'checkbox') {
       const control = el('input', { type: 'checkbox', checked: Boolean(field.value) })
@@ -176,7 +177,7 @@ function buildForm(spec, { onSave, onDelete, saveLabel = 'Save' }) {
       type: 'button',
       class: 'danger',
       onclick: () => {
-        if (window.confirm('Delete? This cannot be undone.')) act(onDelete, 'Deleted')
+        if (window.confirm(deleteText)) act(onDelete, 'Deleted')
       }
     }, 'Delete'))
   }
@@ -202,13 +203,22 @@ function section(key, title, ...body) {
 
 // ---------- menu editor ----------
 
+// Owners work on the draft. If there is no draft yet, a copy of the published
+// menu is made, so the owner starts from the current menu, not from zero.
 async function loadMenu() {
+  const { data: draftId, error: draftError } = await supabase.rpc('copy_menu_to_draft', {
+    p_restaurant: restaurant.id
+  })
+  if (draftError) throw draftError
+
   const { data: menu, error } = await supabase
-    .from('menus').select('id').eq('restaurant_id', restaurant.id).eq('status', 'published')
-    .order('version', { ascending: false }).limit(1).maybeSingle()
+    .from('menus').select('id, version, status, published_at')
+    .eq('id', draftId).maybeSingle()
   if (error) throw error
 
+  menuInfo = menu
   menuId = menu?.id ?? null
+
   if (!menuId) {
     data = { categories: [], subcategories: [], items: [], variants: [] }
     return
@@ -216,7 +226,7 @@ async function loadMenu() {
 
   const query = (table, columns) => supabase.from(table).select(columns).eq('menu_id', menuId)
   const [categories, subcategories, items, variants] = await Promise.all([
-    query('categories', 'id, name, sort_order'),
+    query('categories', 'id, source_id, name, sort_order'),
     query('subcategories', 'id, category_id, name, sort_order'),
     query('menu_items', 'id, category_id, subcategory_id, name, description, price, currency, is_available, sort_order'),
     query('item_variants', 'id, item_id, name, price, currency, sort_order')
@@ -307,7 +317,8 @@ function categoryBlock(category) {
       { key: 'sort_order', kind: 'number', label: 'Order', value: category.sort_order ?? 0 }
     ], {
       onSave: async (payload) => { await updateRow('categories', category.id, payload); await refreshMenu() },
-      onDelete: async () => { await deleteRow('categories', category.id); await refreshMenu() }
+        onDelete: async () => { await deleteRow('categories', category.id); await refreshMenu() },
+        deleteText: 'Delete the subcategory? Its dishes stay in the category without a subcategory.'
     }),
     el('h4', {}, 'Dishes'),
     items.filter((i) => !i.subcategory_id).map((i) => itemBlock(i, subs)),
@@ -337,18 +348,41 @@ function categoryBlock(category) {
   )
 }
 
+async function publishDraft() {
+  if (!menuInfo) return
+  const hasPublished = restaurant.published_version != null
+
+  const text = hasPublished
+    ? 'Publish this draft? The current published menu will be replaced for guests.'
+    : 'Publish this menu? Guests will see it right away.'
+  if (!window.confirm(text)) return
+
+  await act(async () => {
+    const { error } = await supabase.rpc('publish_menu', { p_menu_id: menuId })
+    if (error) throw error
+    await refreshMenu()
+  }, 'Menu published')
+}
+
 function renderMenu() {
   const box = $('#tab-menu')
   const open = new Set(
     [...box.querySelectorAll('details[open][data-key]')].map((node) => node.dataset.key))
 
   if (!menuId) {
-    fill(box, el('p', { class: 'empty' }, 'No published menu found. The platform administrator creates it.'))
+    fill(box, el('p', { class: 'empty' }, 'Could not open the menu draft. Please refresh the page.'))
     return
   }
 
+  const status = restaurant.published_version
+    ? `Draft (not published). Guests see version ${restaurant.published_version} until you publish.`
+    : 'Draft (not published). Guests do not see the menu yet.'
+
   fill(
     box,
+    el('div', { class: 'publish-bar' },
+      el('p', { class: 'muted' }, status),
+      el('button', { type: 'button', class: 'primary', onclick: publishDraft }, 'Publish menu')),
     section('add-category', '＋ Add category',
       buildForm([
         { key: 'name', kind: 'i18n', label: 'Category name', required: true },
@@ -643,11 +677,20 @@ async function afterAuth(sessionUser) {
     .from('restaurants').select('id, slug, plan, require_mfa, info').eq('slug', slug).maybeSingle()
   if (error || !found) return showLogin('Restaurant not found.')
 
+  const { data: live } = await supabase
+    .from('menus').select('version').eq('restaurant_id', found.id).eq('status', 'published')
+    .order('version', { ascending: false }).limit(1).maybeSingle()
+  found.published_version = live?.version ?? null
+
   const { data: membership } = await supabase
     .from('restaurant_members').select('role').eq('restaurant_id', found.id).eq('user_id', user.id).maybeSingle()
 
-  if (!membership) return showLogin('This account has no access to this restaurant.')
+  if (!membership) {
+    await supabase.auth.signOut()
+    return showLogin('This account has no access to this restaurant.')
+  }
   if (membership.role !== 'owner') {
+    await supabase.auth.signOut()
     return showLogin('The admin panel is for owners only. Staff use the order window (staff.html).')
   }
 
