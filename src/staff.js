@@ -43,17 +43,34 @@ function formatTime(value) {
   return new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 }
 
+// A soft two-note chime: each tone fades in and out, so there is no harsh click.
 function beep() {
   if (!soundOn || !audioContext) return
   try {
-    const oscillator = audioContext.createOscillator()
-    const gain = audioContext.createGain()
-    oscillator.frequency.value = 880
-    gain.gain.value = 0.08
-    oscillator.connect(gain)
-    gain.connect(audioContext.destination)
-    oscillator.start()
-    oscillator.stop(audioContext.currentTime + 0.25)
+    const now = audioContext.currentTime
+    const notes = [
+      { freq: 659.25, start: 0, length: 0.32 },   // E5
+      { freq: 880.0, start: 0.16, length: 0.42 },  // A5
+    ]
+
+    for (const note of notes) {
+      const oscillator = audioContext.createOscillator()
+      const gain = audioContext.createGain()
+      const t0 = now + note.start
+
+      oscillator.type = 'sine'
+      oscillator.frequency.setValueAtTime(note.freq, t0)
+
+      // Soft attack, exponential decay: the usual shape of a pleasant chime.
+      gain.gain.setValueAtTime(0.0001, t0)
+      gain.gain.exponentialRampToValueAtTime(0.12, t0 + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + note.length)
+
+      oscillator.connect(gain)
+      gain.connect(audioContext.destination)
+      oscillator.start(t0)
+      oscillator.stop(t0 + note.length + 0.05)
+    }
   } catch {
     // Sound is optional.
   }
