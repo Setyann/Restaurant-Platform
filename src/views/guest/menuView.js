@@ -1,6 +1,6 @@
 import { el } from '../../ui/dom.js'
-import { localizedText } from '../../utils/localizedText.js'
 import { icon } from '../../ui/icon.js'
+import { localizedText } from '../../utils/localizedText.js'
 
 const DESCRIPTION = {
   hy: 'Թվային մենյու',
@@ -39,9 +39,8 @@ export function renderMenuView({
       class: 'add-button',
       type: 'button',
       'aria-label': orderText('add'),
-      text: '+',
       onclick: () => onAdd(item, variant ?? null)
-    })
+    }, icon('plus'))
   }
 
   function renderItem(item) {
@@ -109,17 +108,6 @@ export function renderMenuView({
       looseSection,
       ...subcategorySections
     ])
-  }
-
-  function addButton(item, variant) {
-    if (!canOrder) return null
-
-    return el('button', {
-      class: 'add-button',
-      type: 'button',
-      'aria-label': orderText('add'),
-      onclick: () => onAdd(item, variant ?? null)
-    }, icon('plus'))
   }
 
   const sections = [...menu.categories]
