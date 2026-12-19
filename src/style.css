@@ -1138,3 +1138,4 @@ body.has-tracking { padding-top: 5.5rem; }
 .cancel-choice.selected { font-weight: 700; border-width: 2px; }
 .cancel-other { width: 100%; margin-bottom: 12px; }
 .cancel-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.order-status-note { margin: 8px 0 0; color: var(--color-accent); }

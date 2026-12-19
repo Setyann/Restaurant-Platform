@@ -33,7 +33,7 @@ export function renderStatusBar({ tracking, orderText, error, reviewSent, onDism
       })
     : null
 
-  const canReview = tracking.status === 'served' || tracking.status === 'cancelled'
+  const canReview = (tracking.status === 'served' || tracking.status === 'cancelled') && !reviewSent
   const reviewButton = canReview
     ? el('button', {
         type: 'button',
@@ -70,7 +70,7 @@ export function renderStatusBar({ tracking, orderText, error, reviewSent, onDism
     reason,
     cancelButton,
     reviewButton,
-    reviewSent ? el('p', { class: 'order-status-reason', text: orderText('reviewSent') }) : null,
+    reviewSent ? el('p', { class: 'order-status-note', text: orderText('reviewSent') }) : null,
     error ? el('p', { class: 'order-error', role: 'alert', text: error }) : null
   ])
 }
