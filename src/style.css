@@ -1328,3 +1328,72 @@ body.has-tracking {
     width: calc(100% - var(--space-5));
   }
 }
+
+/* ===== Cart bar and quantity controls ===== */
+
+.cart-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cart-bar-total {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.qty-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: transparent;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--color-text);
+  font-size: 0.8rem;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.qty-btn:hover {
+  background: var(--color-surface-secondary);
+}
+
+.qty-value {
+  min-width: 1.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 1.25rem;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.order-confirmation {
+  text-align: left;
+}
+
+.order-confirmation-mark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-inline: auto;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  font-size: 1.5rem;
+}
+
+.order-confirmation .order-number {
+  text-align: center;
+}
+
+.order-confirmation .sheet-hint {
+  text-align: center;
+}

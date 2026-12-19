@@ -1,11 +1,19 @@
 import { el } from '../../ui/dom.js'
+import { icon } from '../../ui/icon.js'
 
 // Cart bar shown above the page when the cart is not empty and the sheet is closed.
 export function renderCartBar({ count, total, currency, formatPrice, orderText, onOpen }) {
   return el('div', { class: 'cart-bar' }, [
-    el('button', { type: 'button', class: 'cart-bar-button', onclick: onOpen }, [
-      el('span', { text: `${orderText('viewOrder')} · ${count}` }),
-      el('span', { text: formatPrice(total, currency) })
+    el('button', {
+      type: 'button',
+      class: 'cart-bar-button',
+      onclick: onOpen
+    }, [
+      el('span', { class: 'cart-bar-label' }, [
+        icon('cart-shopping'),
+        el('span', { text: `${orderText('viewOrder')} · ${count}` })
+      ]),
+      el('span', { class: 'cart-bar-total', text: formatPrice(total, currency) })
     ])
   ])
 }
@@ -28,21 +36,38 @@ export function renderOrderSheet({
   onNote,
   onSubmit
 }) {
-  const overlay = el('div', { class: 'order-overlay', onclick: onClose })
+  const overlay = el('div', { class: 'overlay', onclick: onClose })
 
   if (result) {
-    const resultCurrency = result.currency
-
     return [
       overlay,
-      el('section', { class: 'order-sheet', role: 'dialog', 'aria-modal': 'true' }, [
-        el('h2', { text: orderText('orderSent') }),
+      el('section', {
+        class: 'sheet order-confirmation',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'order-sent-title'
+      }, [
+        el('header', { class: 'sheet-header' }, [
+          el('h2', { id: 'order-sent-title', text: orderText('orderSent') }),
+          el('button', {
+            type: 'button',
+            class: 'icon-btn',
+            'aria-label': orderText('close'),
+            onclick: onClose
+          }, icon('xmark'))
+        ]),
+        el('div', { class: 'order-confirmation-mark' }, icon('circle-check')),
         el('p', { class: 'order-number', text: `${orderText('orderNumber')}${result.number}` }),
         el('p', {
-          text: `${orderText('table')} ${result.table} · ${formatPrice(result.total, resultCurrency)}`
+          class: 'sheet-hint',
+          text: `${orderText('table')} ${result.table} · ${formatPrice(result.total, result.currency)}`
         }),
-        el('p', { text: orderText('staffWillBring') }),
-        el('button', { type: 'button', class: 'order-submit', onclick: onClose, text: orderText('done') })
+        el('p', { class: 'sheet-hint', text: orderText('staffWillBring') }),
+        el('button', {
+          type: 'button',
+          class: 'btn btn-solid btn-block',
+          onclick: onClose
+        }, [icon('check'), el('span', { text: orderText('done') })])
       ])
     ]
   }
@@ -54,9 +79,19 @@ export function renderOrderSheet({
         text: getLocalizedText(line.name) + (line.variantName ? ` · ${getLocalizedText(line.variantName)}` : '')
       }),
       el('div', { class: 'order-line-controls' }, [
-        el('button', { type: 'button', 'aria-label': '−', text: '−', onclick: () => onQty(line.key, -1) }),
-        el('span', { text: String(line.qty) }),
-        el('button', { type: 'button', 'aria-label': '+', text: '+', onclick: () => onQty(line.key, 1) })
+        el('button', {
+          type: 'button',
+          class: 'qty-btn',
+          'aria-label': '−',
+          onclick: () => onQty(line.key, -1)
+        }, icon('minus')),
+        el('span', { class: 'qty-value', text: String(line.qty) }),
+        el('button', {
+          type: 'button',
+          class: 'qty-btn',
+          'aria-label': '+',
+          onclick: () => onQty(line.key, 1)
+        }, icon('plus'))
       ]),
       el('span', {
         class: 'order-line-price',
@@ -77,39 +112,45 @@ export function renderOrderSheet({
   return [
     overlay,
     el('section', {
-      class: 'order-sheet',
+      class: 'sheet',
       role: 'dialog',
       'aria-modal': 'true',
-      'aria-label': orderText('yourOrder')
+      'aria-labelledby': 'order-title'
     }, [
-      el('header', { class: 'order-sheet-header' }, [
-        el('h2', { text: orderText('yourOrder') }),
+      el('header', { class: 'sheet-header' }, [
+        el('h2', { id: 'order-title', text: orderText('yourOrder') }),
         el('button', {
           type: 'button',
-          class: 'order-close',
+          class: 'icon-btn',
           'aria-label': orderText('close'),
-          text: '×',
           onclick: onClose
-        })
+        }, icon('xmark'))
       ]),
       el('ul', { class: 'order-lines' }, lines),
       el('label', { class: 'order-field' }, [
         el('span', { text: orderText('comment') }),
         textarea
       ]),
-      el('p', { class: 'order-error', role: 'alert', text: error }),
+      error
+        ? el('p', { class: 'order-error', role: 'alert' }, [
+            icon('circle-xmark'),
+            el('span', { text: error })
+          ])
+        : null,
       el('div', { class: 'order-total' }, [
         el('span', { text: orderText('total') }),
         el('strong', { text: formatPrice(total, currency) })
       ]),
       el('button', {
         type: 'button',
-        class: 'order-submit',
+        class: 'btn btn-solid btn-block',
         id: 'order-submit',
         disabled: sending ? 'disabled' : null,
-        text: orderText(sending ? 'sending' : 'send'),
         onclick: onSubmit
-      })
+      }, [
+        icon(sending ? 'spinner' : 'paper-plane', { spin: sending }),
+        el('span', { text: orderText(sending ? 'sending' : 'send') })
+      ])
     ])
   ]
 }
