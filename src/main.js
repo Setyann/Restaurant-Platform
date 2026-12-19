@@ -105,9 +105,6 @@ const orderState = {
 
 const defaultLanguage = restaurant.primaryLanguage
 const supportedLanguages = restaurant.supportedLanguages
-const accentColor = restaurant.branding.accentColor
-
-document.documentElement.style.setProperty('--color-accent', accentColor)
 
 function getInitialLanguage() {
   try {
