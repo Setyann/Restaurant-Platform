@@ -1397,3 +1397,25 @@ body.has-tracking {
 .order-confirmation .sheet-hint {
   text-align: center;
 }
+
+/* ===== Footer icons ===== */
+
+.footer-fact dt {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.footer-fact dt i {
+  font-size: 0.85em;
+  color: var(--color-muted);
+}
+
+.footer-bottom {
+  align-items: center;
+}
+
+.footer-bottom i {
+  font-size: 0.85em;
+  margin-right: var(--space-1);
+}
