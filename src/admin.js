@@ -26,6 +26,7 @@ function el(tag, props = {}, ...children) {
   for (const [key, value] of Object.entries(props)) {
     if (value === false || value === null || value === undefined) continue
     if (key === 'class') node.className = value
+    else if (key === 'text') node.textContent = String(value)
     else if (key.startsWith('on')) node.addEventListener(key.slice(2), value)
     else node.setAttribute(key, value === true ? '' : value)
   }
