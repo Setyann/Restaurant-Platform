@@ -643,6 +643,16 @@ const TAB_ICON = {
   security: 'shield-halved'
 }
 
+const TAB_LABEL = {
+  menu: 'Menu',
+  orders: 'Orders',
+  info: 'Restaurant info',
+  tables: 'Tables & QR',
+  staff: 'Staff',
+  log: 'Change log',
+  security: 'Security'
+}
+
 const loaders = {
   menu: async () => { await loadMenu(); renderMenu() },
   info: async () => renderInfo(),
@@ -667,12 +677,10 @@ async function openTab(name) {
   }
 }
 
-// Put an icon in front of each tab label, once, at start-up.
 function decorateTabs() {
   document.querySelectorAll('.tabs button').forEach((button) => {
     const name = button.dataset.tab
-    const text = button.textContent.trim()
-    button.replaceChildren(icon(TAB_ICON[name]), el('span', { text }))
+    button.replaceChildren(icon(TAB_ICON[name]), el('span', { text: TAB_LABEL[name] }))
   })
 }
 

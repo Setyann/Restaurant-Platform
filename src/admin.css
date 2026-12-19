@@ -285,14 +285,6 @@ code {
   margin-top: var(--space-1);
 }
 
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  padding: var(--space-3) var(--space-6) 0;
-  border-bottom: 1px solid var(--color-border);
-}
-
 .tabs button {
   display: inline-flex;
   align-items: center;
@@ -306,21 +298,30 @@ code {
   color: var(--color-muted);
   font-size: 0.875rem;
   font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
   transition: color var(--duration-fast) var(--ease-standard);
 }
 
 .tabs button i {
-  font-size: 0.9em;
+  flex: none;
+  font-size: 0.95em;
+  line-height: 1;
 }
 
-.tabs button:hover {
-  color: var(--color-text);
+.tabs button span {
+  display: inline-block;
 }
 
 .tabs button.active {
   border-bottom-color: var(--color-text);
   color: var(--color-text);
   font-weight: 600;
+}
+
+.tabs button .fa-solid {
+  width: 1.1em;
+  text-align: center;
 }
 
 /* 4. Notices
@@ -709,7 +710,17 @@ textarea:focus-visible {
   }
 
   .tabs {
-    padding: var(--space-2) var(--space-4) 0;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tabs button {
+    flex: none;
   }
 
   .table-row,
