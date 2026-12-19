@@ -13,6 +13,17 @@
 --
 -- Use: fresh Supabase project, SQL Editor, run once.
 -- For the live database apply only the differences, never this whole file.
+--
+-- Settings made by hand in the Supabase dashboard (not in SQL):
+--   Authentication -> Sign In / Providers:
+--     "Allow new users to sign up"   OFF  (accounts are created by the platform admin)
+--     "Allow anonymous sign-ins"     OFF
+--     "Confirm email"                ON
+--   Authentication -> Attack Protection:
+--     Captcha                        OFF  (until it is wired into the login forms)
+--   Email provider:
+--     Minimum password length        12
+--     Leaked password protection     not available on the Free plan (accepted risk)
 -- =====================================================================
 BEGIN;
 
@@ -205,6 +216,8 @@ CREATE TABLE IF NOT EXISTS public.menu_reviews (
 );
 
 -- 4. Helper functions ----------------------------------------------------
+-- Used inside RLS policies and triggers. Not part of the public API:
+-- anon is revoked below (section 11).
 CREATE OR REPLACE FUNCTION public.is_owner_of(p_restaurant uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT EXISTS (SELECT 1 FROM public.restaurant_members m
@@ -239,7 +252,7 @@ $$;
 
 -- i18n JSON: {"hy": "...", "ru": "...", "en": "..."}, strings only
 CREATE OR REPLACE FUNCTION public.valid_i18n(v jsonb, p_max integer, p_required boolean)
-RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = public AS $$
   SELECT v IS NOT NULL
      AND jsonb_typeof(v) = 'object'
      AND char_length(v::text) <= p_max
@@ -251,7 +264,7 @@ $$;
 
 -- Allowed status changes. Mirrors src/utils/orderStatus.js: change both together.
 CREATE OR REPLACE FUNCTION public.allowed_transition(p_from text, p_to text, p_actor text)
-RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = public AS $$
   SELECT CASE
     WHEN p_actor = 'guest' THEN
          p_to = 'cancelled' AND p_from IN ('new', 'preparing')
@@ -279,7 +292,7 @@ END $$;
 -- 5. Triggers ------------------------------------------------------------
 -- Staff and guests cannot change identity, plan or the 2FA switch.
 CREATE OR REPLACE FUNCTION public.protect_restaurant()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
 BEGIN
   IF current_user IN ('anon', 'authenticated')
      AND ( NEW.id IS DISTINCT FROM OLD.id OR NEW.slug IS DISTINCT FROM OLD.slug
@@ -295,7 +308,7 @@ CREATE TRIGGER protect_restaurant BEFORE UPDATE ON public.restaurants
 
 -- The token is created by the database and changed only by rotate_table_token().
 CREATE OR REPLACE FUNCTION public.guard_table_token()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
     NEW.token := replace(gen_random_uuid()::text, '-', '');
@@ -617,6 +630,7 @@ BEGIN
 END $$;
 
 -- Deletes orders older than 90 days (their history goes with them).
+-- Called by pg_cron as the database owner; not callable by API roles.
 CREATE OR REPLACE FUNCTION public.purge_old_orders()
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE n integer;
@@ -974,6 +988,7 @@ GRANT SELECT ON public.restaurants, public.restaurant_members, public.restaurant
 GRANT INSERT, UPDATE, DELETE ON public.categories, public.subcategories, public.menu_items,
                public.item_variants, public.restaurant_tables TO authenticated;
 
+-- Function privileges: the API roles get only the functions the apps call.
 REVOKE ALL ON FUNCTION public.place_order(text, text, text, text, jsonb, uuid)        FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.get_guest_order(uuid, text)                             FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.guest_cancel_order(uuid, text, text)                    FROM PUBLIC, anon, authenticated;
@@ -987,22 +1002,37 @@ REVOKE ALL ON FUNCTION public.remove_staff(uuid, uuid)                          
 REVOKE ALL ON FUNCTION public.rotate_table_token(uuid)                                FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.publish_menu(uuid)                                      FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.update_restaurant_info(uuid, jsonb)                     FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.create_draft_menu(uuid)  FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.copy_menu_to_draft(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.create_draft_menu(uuid)                                 FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.copy_menu_to_draft(uuid)                                FROM PUBLIC, anon, authenticated;
 
-GRANT EXECUTE ON FUNCTION public.create_draft_menu(uuid)  TO authenticated;
-GRANT EXECUTE ON FUNCTION public.copy_menu_to_draft(uuid) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.place_order(text, text, text, text, jsonb, uuid)        TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.get_guest_order(uuid, text)                             TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.guest_cancel_order(uuid, text, text)                    TO anon, authenticated;
+-- Helper functions used by policies and triggers: no direct API access from anon.
+REVOKE EXECUTE ON FUNCTION public.is_owner_of(uuid)     FROM anon;
+REVOKE EXECUTE ON FUNCTION public.is_staff_of(uuid)     FROM anon;
+REVOKE EXECUTE ON FUNCTION public.owner_can_write(uuid) FROM anon;
+REVOKE EXECUTE ON FUNCTION public.menu_restaurant(uuid) FROM anon;
+REVOKE EXECUTE ON FUNCTION public.menu_published(uuid)  FROM anon;
+REVOKE EXECUTE ON FUNCTION public.log_change()          FROM anon;
+
+-- Supabase's own helper, present only on some projects.
+DO $$ BEGIN
+  IF to_regprocedure('public.rls_auto_enable()') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION public.rls_auto_enable() FROM anon, authenticated;
+  END IF;
+END $$;
+
+GRANT EXECUTE ON FUNCTION public.create_draft_menu(uuid)                              TO authenticated;
+GRANT EXECUTE ON FUNCTION public.copy_menu_to_draft(uuid)                             TO authenticated;
+GRANT EXECUTE ON FUNCTION public.place_order(text, text, text, text, jsonb, uuid)     TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_guest_order(uuid, text)                          TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.guest_cancel_order(uuid, text, text)                 TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_reviews(uuid, text, integer, text, integer, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.set_order_status(uuid, text, text)                      TO authenticated;
-GRANT EXECUTE ON FUNCTION public.list_staff(uuid)                                        TO authenticated;
-GRANT EXECUTE ON FUNCTION public.add_staff(uuid, text)                                   TO authenticated;
-GRANT EXECUTE ON FUNCTION public.remove_staff(uuid, uuid)                                TO authenticated;
-GRANT EXECUTE ON FUNCTION public.rotate_table_token(uuid)                                TO authenticated;
-GRANT EXECUTE ON FUNCTION public.publish_menu(uuid)                                      TO authenticated;
-GRANT EXECUTE ON FUNCTION public.update_restaurant_info(uuid, jsonb)                     TO authenticated;
+GRANT EXECUTE ON FUNCTION public.set_order_status(uuid, text, text)                   TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_staff(uuid)                                     TO authenticated;
+GRANT EXECUTE ON FUNCTION public.add_staff(uuid, text)                                TO authenticated;
+GRANT EXECUTE ON FUNCTION public.remove_staff(uuid, uuid)                             TO authenticated;
+GRANT EXECUTE ON FUNCTION public.rotate_table_token(uuid)                             TO authenticated;
+GRANT EXECUTE ON FUNCTION public.publish_menu(uuid)                                   TO authenticated;
+GRANT EXECUTE ON FUNCTION public.update_restaurant_info(uuid, jsonb)                  TO authenticated;
 
 COMMIT;
 
@@ -1012,7 +1042,9 @@ COMMIT;
 --   Make an owner:  INSERT INTO public.restaurant_members (restaurant_id, user_id, role)
 --                   SELECT r.id, u.id, 'owner' FROM public.restaurants r, auth.users u
 --                   WHERE r.slug = 'demo' AND u.email = 'owner@example.com';
---   Dashboard:      Authentication -> disable "Allow new users to sign up".
+--   Auto-purge (enable pg_cron in Dashboard first, then run once):
+--                   SELECT cron.schedule('purge-old-orders', '15 3 * * *',
+--                                        'SELECT public.purge_old_orders()');
 -- Validation constraints above are NOT VALID. Check existing rows with
 --   ALTER TABLE public.menu_items VALIDATE CONSTRAINT chk_items_name;   (and so on)
 -- =====================================================================
