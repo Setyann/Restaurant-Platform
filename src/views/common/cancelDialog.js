@@ -1,4 +1,5 @@
 import { el } from '../../ui/dom.js'
+import { icon } from '../../ui/icon.js'
 
 // Reasons a guest can pick. The text in the guest's language is what the
 // database stores as cancel_reason, so staff see it in the order history.
@@ -47,7 +48,9 @@ export function askCancelReason(language, reasons = GUEST_REASONS) {
 
     function refresh() {
       choiceButtons.forEach((button) => {
-        button.classList.toggle('selected', button.dataset.key === chosen)
+        const selected = button.dataset.key === chosen
+        button.classList.toggle('selected', selected)
+        button.setAttribute('aria-pressed', String(selected))
       })
       textarea.hidden = chosen !== 'other'
       confirmButton.disabled = reasonText() === null
@@ -67,18 +70,22 @@ export function askCancelReason(language, reasons = GUEST_REASONS) {
       type: 'button',
       class: 'cancel-choice',
       'data-key': reason.key,
-      text: reason[language] ?? reason.en,
+      'aria-pressed': 'false',
       onclick: () => {
         chosen = reason.key
         refresh()
       }
-    }))
+    }, [
+      el('span', { text: reason[language] ?? reason.en }),
+      icon('check', { cls: 'cancel-choice-check' })
+    ]))
 
     const textarea = el('textarea', {
       class: 'cancel-other',
       maxlength: '300',
       rows: '2',
       placeholder: text('otherPlaceholder', language),
+      'aria-label': text('otherPlaceholder', language),
       oninput: (event) => {
         otherText = event.target.value
         refresh()
@@ -87,34 +94,40 @@ export function askCancelReason(language, reasons = GUEST_REASONS) {
 
     const confirmButton = el('button', {
       type: 'button',
-      class: 'order-cancel-button',
-      text: text('confirm', language),
+      class: 'btn btn-solid',
       onclick: () => finish(reasonText())
-    })
+    }, [icon('ban'), el('span', { text: text('confirm', language) })])
 
     const dialog = el('section', {
-      class: 'order-sheet cancel-dialog',
+      class: 'sheet cancel-dialog',
       role: 'dialog',
       'aria-modal': 'true',
-      'aria-label': text('title', language)
+      'aria-labelledby': 'cancel-title'
     }, [
-      el('h2', { text: text('title', language) }),
-      el('p', { text: text('prompt', language) }),
+      el('header', { class: 'sheet-header' }, [
+        el('h2', { id: 'cancel-title', text: text('title', language) }),
+        el('button', {
+          type: 'button',
+          class: 'icon-btn',
+          'aria-label': text('keep', language),
+          onclick: () => finish(null)
+        }, icon('xmark'))
+      ]),
+      el('p', { class: 'sheet-hint', text: text('prompt', language) }),
       el('div', { class: 'cancel-choices' }, choiceButtons),
       textarea,
       el('div', { class: 'cancel-actions' }, [
         el('button', {
           type: 'button',
-          class: 'order-submit',
-          text: text('keep', language),
+          class: 'btn btn-outline',
           onclick: () => finish(null)
-        }),
+        }, text('keep', language)),
         confirmButton
       ])
     ])
 
     root = el('div', { class: 'cancel-root' }, [
-      el('div', { class: 'order-overlay', onclick: () => finish(null) }),
+      el('div', { class: 'overlay', onclick: () => finish(null) }),
       dialog
     ])
 

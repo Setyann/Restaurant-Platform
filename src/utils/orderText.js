@@ -46,6 +46,7 @@ export const ORDER_TEXT = {
     reviewAlready: 'Դուք արդեն գնահատել եք այս պատվերը։',
     reviewNotYet: 'Գնահատականը հասանելի կլինի պատվերը մատուցելուց հետո։',
     reviewOpen: 'Գնահատել',
+    reviewRestaurantRequired: 'Ռեստորանի գնահատականը պարտադիր է։',
   },
   ru: {
     scanToOrder: 'Чтобы заказать, отсканируйте QR-код на вашем столе.',
@@ -93,6 +94,7 @@ export const ORDER_TEXT = {
     reviewAlready: 'Вы уже оставили отзыв на этот заказ.',
     reviewNotYet: 'Оставить отзыв можно после того, как заказ будет подан.',
     reviewOpen: 'Оценить',
+    reviewRestaurantRequired: 'Оценка ресторана обязательна.',
   },
   en: {
     scanToOrder: 'Scan the QR code on your table to order.',
@@ -140,6 +142,7 @@ export const ORDER_TEXT = {
     reviewAlready: 'You have already reviewed this order.',
     reviewNotYet: 'You can leave a review once the order is served.',
     reviewOpen: 'Review',
+    reviewRestaurantRequired: 'A rating for the restaurant is required.',
   }
 }
 
