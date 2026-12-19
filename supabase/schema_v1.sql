@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS public.subcategories (
 CREATE TABLE IF NOT EXISTS public.menu_items (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   menu_id        uuid NOT NULL REFERENCES public.menus(id) ON DELETE CASCADE,
-  category_id    uuid NOT NULL REFERENCES public.categories(id) ON DELETE CASCADE,
+  category_id    uuid NOT NULL REFERENCES public.categories(id) ON DELETE RESTRICT,
   subcategory_id uuid REFERENCES public.subcategories(id) ON DELETE SET NULL,
   source_id      text,
   name           jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -719,6 +719,95 @@ BEGIN
    WHERE id = p_menu_id;
 END $$;
 
+-- Draft menu: create one, or copy the published menu into it (once).
+CREATE OR REPLACE FUNCTION public.create_draft_menu(p_restaurant uuid)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_id      uuid;
+  v_version integer;
+BEGIN
+  IF NOT public.owner_can_write(p_restaurant) THEN RAISE EXCEPTION 'not_allowed'; END IF;
+
+  SELECT id INTO v_id FROM public.menus
+   WHERE restaurant_id = p_restaurant AND status = 'draft'
+   ORDER BY version DESC LIMIT 1;
+  IF FOUND THEN RETURN v_id; END IF;
+
+  SELECT coalesce(max(version), 0) + 1 INTO v_version
+    FROM public.menus WHERE restaurant_id = p_restaurant;
+
+  INSERT INTO public.menus (restaurant_id, version, status)
+  VALUES (p_restaurant, v_version, 'draft')
+  RETURNING id INTO v_id;
+
+  RETURN v_id;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.copy_menu_to_draft(p_restaurant uuid)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_draft    uuid;
+  v_src      uuid;
+  c          record;
+  s          record;
+  i          record;
+  v_new_cat  uuid;
+  v_new_sub  uuid;
+  v_new_item uuid;
+BEGIN
+  v_draft := public.create_draft_menu(p_restaurant);
+
+  IF EXISTS (SELECT 1 FROM public.categories WHERE menu_id = v_draft) THEN
+    RETURN v_draft;
+  END IF;
+
+  SELECT id INTO v_src FROM public.menus
+   WHERE restaurant_id = p_restaurant AND status = 'published'
+   ORDER BY version DESC LIMIT 1;
+  IF NOT FOUND THEN RETURN v_draft; END IF;
+
+  FOR c IN SELECT * FROM public.categories WHERE menu_id = v_src ORDER BY sort_order LOOP
+    INSERT INTO public.categories (menu_id, source_id, name, sort_order)
+    VALUES (v_draft, c.source_id, c.name, c.sort_order)
+    RETURNING id INTO v_new_cat;
+
+    FOR s IN SELECT * FROM public.subcategories
+              WHERE menu_id = v_src AND category_id = c.id ORDER BY sort_order LOOP
+      INSERT INTO public.subcategories (menu_id, category_id, source_id, name, sort_order)
+      VALUES (v_draft, v_new_cat, s.source_id, s.name, s.sort_order)
+      RETURNING id INTO v_new_sub;
+
+      FOR i IN SELECT * FROM public.menu_items
+                WHERE menu_id = v_src AND subcategory_id = s.id ORDER BY sort_order LOOP
+        INSERT INTO public.menu_items (menu_id, category_id, subcategory_id, source_id, name,
+                                       description, price, currency, image, is_available, sort_order)
+        VALUES (v_draft, v_new_cat, v_new_sub, i.source_id, i.name, i.description, i.price,
+                i.currency, i.image, i.is_available, i.sort_order)
+        RETURNING id INTO v_new_item;
+
+        INSERT INTO public.item_variants (menu_id, item_id, source_id, name, price, currency, sort_order)
+        SELECT v_draft, v_new_item, v.source_id, v.name, v.price, v.currency, v.sort_order
+          FROM public.item_variants v WHERE v.item_id = i.id;
+      END LOOP;
+    END LOOP;
+
+    FOR i IN SELECT * FROM public.menu_items
+              WHERE menu_id = v_src AND category_id = c.id AND subcategory_id IS NULL ORDER BY sort_order LOOP
+      INSERT INTO public.menu_items (menu_id, category_id, subcategory_id, source_id, name,
+                                     description, price, currency, image, is_available, sort_order)
+      VALUES (v_draft, v_new_cat, NULL, i.source_id, i.name, i.description, i.price,
+              i.currency, i.image, i.is_available, i.sort_order)
+      RETURNING id INTO v_new_item;
+
+      INSERT INTO public.item_variants (menu_id, item_id, source_id, name, price, currency, sort_order)
+      SELECT v_draft, v_new_item, v.source_id, v.name, v.price, v.currency, v.sort_order
+        FROM public.item_variants v WHERE v.item_id = i.id;
+    END LOOP;
+  END LOOP;
+
+  RETURN v_draft;
+END $$;
+
 -- Restaurant info for the guest footer. Validated field by field.
 CREATE OR REPLACE FUNCTION public.update_restaurant_info(p_restaurant uuid, p_info jsonb)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -898,7 +987,11 @@ REVOKE ALL ON FUNCTION public.remove_staff(uuid, uuid)                          
 REVOKE ALL ON FUNCTION public.rotate_table_token(uuid)                                FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.publish_menu(uuid)                                      FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.update_restaurant_info(uuid, jsonb)                     FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.create_draft_menu(uuid)  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.copy_menu_to_draft(uuid) FROM PUBLIC, anon, authenticated;
 
+GRANT EXECUTE ON FUNCTION public.create_draft_menu(uuid)  TO authenticated;
+GRANT EXECUTE ON FUNCTION public.copy_menu_to_draft(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.place_order(text, text, text, text, jsonb, uuid)        TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_guest_order(uuid, text)                             TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.guest_cancel_order(uuid, text, text)                    TO anon, authenticated;
