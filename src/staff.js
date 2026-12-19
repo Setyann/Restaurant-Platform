@@ -3,18 +3,26 @@ import * as service from './services/staffService.js'
 import { hasFeature } from './utils/plans.js'
 import { nextStatus, canCancel } from './utils/orderStatus.js'
 import { el, clear } from './ui/dom.js'
+import { icon } from './ui/icon.js'
 import { askCancelReason, STAFF_REASONS } from './views/common/cancelDialog.js'
 
 const slug = new URLSearchParams(window.location.search).get('restaurant') || 'demo'
 const POLL_MS = 5000
 const STAFF_ROLES = ['owner', 'staff']
-const LABEL = { new: 'Accept', preparing: 'Ready', ready: 'Served' }
+
+// Button label and icon for the action that moves an order to the next column.
+const NEXT_ACTION = {
+  new: { label: 'Accept', icon: 'circle-check' },
+  preparing: { label: 'Ready', icon: 'bell-concierge' },
+  ready: { label: 'Served', icon: 'utensils' }
+}
 
 const $ = (selector) => document.querySelector(selector)
 const loginView = $('#login-view')
 const boardView = $('#board-view')
 const loginStatus = $('#login-status')
 const boardStatus = $('#board-status')
+const soundButton = $('#sound-button')
 
 let restaurant = null
 let timer = null
@@ -50,7 +58,7 @@ function beep() {
     const now = audioContext.currentTime
     const notes = [
       { freq: 659.25, start: 0, length: 0.32 },   // E5
-      { freq: 880.0, start: 0.16, length: 0.42 },  // A5
+      { freq: 880.0, start: 0.16, length: 0.42 }  // A5
     ]
 
     for (const note of notes) {
@@ -61,7 +69,6 @@ function beep() {
       oscillator.type = 'sine'
       oscillator.frequency.setValueAtTime(note.freq, t0)
 
-      // Soft attack, exponential decay: the usual shape of a pleasant chime.
       gain.gain.setValueAtTime(0.0001, t0)
       gain.gain.exponentialRampToValueAtTime(0.12, t0 + 0.02)
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + note.length)
@@ -74,6 +81,14 @@ function beep() {
   } catch {
     // Sound is optional.
   }
+}
+
+function setSoundLabel() {
+  soundButton.replaceChildren(
+    icon(soundOn ? 'bell' : 'bell-slash'),
+    el('span', { text: soundOn ? 'Sound on' : 'Sound off' })
+  )
+  soundButton.setAttribute('aria-pressed', String(soundOn))
 }
 
 function stopPolling() {
@@ -166,31 +181,34 @@ function renderBoard(orders, fresh) {
 }
 
 function orderCard(order, fresh) {
+  const action = NEXT_ACTION[order.status]
+  const target = nextStatus(order.status)
+
   const buttons = el('div', { class: 'card-buttons' }, [
     canCancel(order.status)
       ? el('button', {
           type: 'button',
           class: 'danger',
-          text: 'Cancel',
           onclick: () => cancelOrder(order, buttons)
-        })
+        }, [icon('ban'), el('span', { text: 'Cancel' })])
       : null,
-    nextStatus(order.status)
+    target && action
       ? el('button', {
           type: 'button',
           class: 'primary',
-          text: LABEL[order.status],
-          onclick: () => runChange(order.id, nextStatus(order.status), null, buttons)
-        })
+          onclick: () => runChange(order.id, target, null, buttons)
+        }, [icon(action.icon), el('span', { text: action.label })])
       : null
   ])
+
+  const type = order.fulfillment === 'takeaway' ? 'Takeaway' : 'Dine-in'
 
   return el('article', { class: fresh ? 'card fresh' : 'card' }, [
     el('div', { class: 'card-head' }, [
       el('strong', { text: `#${order.order_number} · table ${order.table_label}` }),
-      el('span', { class: 'muted', text: formatTime(order.created_at) })
+      el('span', { class: 'muted time' }, [icon('clock'), el('span', { text: formatTime(order.created_at) })])
     ]),
-    el('p', { class: 'muted', text: order.fulfillment === 'takeaway' ? 'Takeaway' : 'Dine-in' }),
+    el('p', { class: 'muted', text: type }),
     el('ul', {}, order.order_items.map((line) => {
       const variant = pickName(line.variant_name)
       return el('li', {
@@ -246,13 +264,14 @@ $('#logout-button').addEventListener('click', async () => {
   showLogin('You have signed out.')
 })
 
-$('#sound-button').addEventListener('click', (event) => {
+soundButton.addEventListener('click', () => {
   soundOn = !soundOn
   if (soundOn) audioContext ??= new AudioContext() // needs a user gesture
-  event.currentTarget.textContent = soundOn ? 'Sound: on' : 'Sound: off'
-  event.currentTarget.setAttribute('aria-pressed', String(soundOn))
+  setSoundLabel()
   if (soundOn) beep()
 })
+
+setSoundLabel()
 
 const user = await service.getSession()
 

@@ -6,7 +6,7 @@ const NAMES = new Set([
   'bell-concierge', 'circle-check', 'ban', 'pen', 'copy', 'trash', 'rotate', 'user',
   'shield-halved', 'table', 'receipt', 'chart-line', 'gear', 'right-from-bracket',
   'spinner', 'location-dot', 'phone', 'envelope', 'globe', 'circle-info', 'bell',
-  'paper-plane', 'chevron-right'
+  'paper-plane', 'chevron-right', 'bell-slash'
 ])
 
 export function icon(name, { label = '', spin = false, cls = '' } = {}) {

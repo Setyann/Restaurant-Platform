@@ -3,6 +3,8 @@ import { supabase } from './services/supabaseClient.js'
 import {
   LANGUAGES, buildI18n, newSourceId, parsePrice, normalizeCurrency
 } from './utils/i18n.js'
+import { el as domEl } from './ui/dom.js'
+import { icon } from './ui/icon.js'
 import { loadOrders, ordersView } from './views/admin/ordersView.js'
 
 const slug = new URLSearchParams(window.location.search).get('restaurant') || 'demo'
@@ -41,6 +43,11 @@ function fill(box, ...children) {
   box.replaceChildren(...children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false))
 }
 
+// Button content: an icon followed by a text label.
+function withIcon(name, text) {
+  return [icon(name), el('span', { text })]
+}
+
 const label = (value) => value?.ru || value?.en || value?.hy || '—'
 const bySort = (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
 
@@ -75,7 +82,7 @@ let noticeTimer = null
 
 function notify(message, isError = false) {
   const box = $('#notice')
-  box.textContent = message
+  box.replaceChildren(icon(isError ? 'circle-xmark' : 'circle-check'), el('span', { text: message }))
   box.className = isError ? 'notice error' : 'notice'
   box.hidden = false
   clearTimeout(noticeTimer)
@@ -172,7 +179,8 @@ function buildForm(spec, { onSave, onDelete, saveLabel = 'Save', deleteText = 'D
     }
   }
 
-  const buttons = el('div', { class: 'row' }, el('button', { type: 'submit', class: 'primary' }, saveLabel))
+  const buttons = el('div', { class: 'row' },
+    el('button', { type: 'submit', class: 'primary' }, withIcon('circle-check', saveLabel)))
 
   if (onDelete) {
     buttons.append(el('button', {
@@ -181,7 +189,7 @@ function buildForm(spec, { onSave, onDelete, saveLabel = 'Save', deleteText = 'D
       onclick: () => {
         if (window.confirm(deleteText)) act(onDelete, 'Deleted')
       }
-    }, 'Delete'))
+    }, withIcon('trash', 'Delete')))
   }
 
   form.append(buttons)
@@ -276,7 +284,8 @@ function variantBlock(item, variant) {
       else await insertRow('item_variants', 'v', { item_id: item.id, ...payload })
       await refreshMenu()
     },
-    onDelete: variant ? async () => { await deleteRow('item_variants', variant.id); await refreshMenu() } : null
+    onDelete: variant ? async () => { await deleteRow('item_variants', variant.id); await refreshMenu() } : null,
+    deleteText: 'Delete this variant?'
   }))
 }
 
@@ -292,7 +301,8 @@ function itemBlock(item, subs) {
     el('div', { class: 'body' },
       buildForm(itemFields(item, null, subs), {
         onSave: async (payload) => { await updateRow('menu_items', item.id, payload); await refreshMenu() },
-        onDelete: async () => { await deleteRow('menu_items', item.id); await refreshMenu() }
+        onDelete: async () => { await deleteRow('menu_items', item.id); await refreshMenu() },
+        deleteText: 'Delete this dish and all its variants?'
       }),
       el('h4', {}, 'Variants'),
       variants.map((variant) => variantBlock(item, variant)),
@@ -319,8 +329,8 @@ function categoryBlock(category) {
       { key: 'sort_order', kind: 'number', label: 'Order', value: category.sort_order ?? 0 }
     ], {
       onSave: async (payload) => { await updateRow('categories', category.id, payload); await refreshMenu() },
-        onDelete: async () => { await deleteRow('categories', category.id); await refreshMenu() },
-        deleteText: 'Delete the subcategory? Its dishes stay in the category without a subcategory.'
+      onDelete: async () => { await deleteRow('categories', category.id); await refreshMenu() },
+      deleteText: 'Delete this category? It is possible only when it has no dishes.'
     }),
     el('h4', {}, 'Dishes'),
     items.filter((i) => !i.subcategory_id).map((i) => itemBlock(i, subs)),
@@ -331,7 +341,8 @@ function categoryBlock(category) {
         { key: 'sort_order', kind: 'number', label: 'Order', value: sub.sort_order ?? 0 }
       ], {
         onSave: async (payload) => { await updateRow('subcategories', sub.id, payload); await refreshMenu() },
-        onDelete: async () => { await deleteRow('subcategories', sub.id); await refreshMenu() }
+        onDelete: async () => { await deleteRow('subcategories', sub.id); await refreshMenu() },
+        deleteText: 'Delete the subcategory? Its dishes stay in the category without a subcategory.'
       }),
       items.filter((i) => i.subcategory_id === sub.id).map((i) => itemBlock(i, subs)),
       addItem(sub.id)
@@ -384,7 +395,8 @@ function renderMenu() {
     box,
     el('div', { class: 'publish-bar' },
       el('p', { class: 'muted' }, status),
-      el('button', { type: 'button', class: 'primary', onclick: publishDraft }, 'Publish menu')),
+      el('button', { type: 'button', class: 'primary', onclick: publishDraft },
+        withIcon('circle-check', 'Publish menu'))),
     section('add-category', '＋ Add category',
       buildForm([
         { key: 'name', kind: 'i18n', label: 'Category name', required: true },
@@ -450,7 +462,7 @@ async function renderTables() {
 
   const addForm = el('form', { class: 'inline-form' },
     el('input', { type: 'text', maxlength: 20, placeholder: 'Table name, for example 5', 'aria-label': 'Table name', required: true }),
-    el('button', { type: 'submit', class: 'primary' }, 'Add table'))
+    el('button', { type: 'submit', class: 'primary' }, withIcon('plus', 'Add table')))
 
   addForm.addEventListener('submit', (event) => {
     event.preventDefault()
@@ -480,7 +492,7 @@ async function renderTables() {
             try { await navigator.clipboard.writeText(link.value); notify('Link copied') }
             catch { link.select(); notify('Copy the link manually', true) }
           }
-        }, 'Copy'),
+        }, withIcon('copy', 'Copy')),
         el('button', {
           type: 'button', class: 'ghost',
           onclick: () => {
@@ -492,7 +504,7 @@ async function renderTables() {
               }, 'Code updated')
             }
           }
-        }, 'New code'),
+        }, withIcon('rotate', 'New code')),
         el('button', {
           type: 'button', class: 'danger',
           onclick: () => {
@@ -500,7 +512,7 @@ async function renderTables() {
               act(async () => { await deleteRow('restaurant_tables', row.id); await renderTables() }, 'Table deleted')
             }
           }
-        }, 'Delete'))
+        }, withIcon('trash', 'Delete')))
     }) : el('p', { class: 'empty' }, 'No tables yet.'))
 }
 
@@ -513,7 +525,7 @@ async function renderStaff() {
 
   const addForm = el('form', { class: 'inline-form' },
     el('input', { type: 'email', placeholder: 'staff email', 'aria-label': 'Staff email', required: true }),
-    el('button', { type: 'submit', class: 'primary' }, 'Add'))
+    el('button', { type: 'submit', class: 'primary' }, withIcon('plus', 'Add')))
 
   addForm.addEventListener('submit', (event) => {
     event.preventDefault()
@@ -532,7 +544,8 @@ async function renderStaff() {
       'Staff only see the order window (staff.html). Accounts are created in advance by the platform administrator.'),
     addForm,
     rows.map((row) => el('div', { class: 'list-row' },
-      el('span', {}, row.email), el('span', { class: 'badge' }, row.role === 'owner' ? 'owner' : 'staff'),
+      el('span', {}, row.email),
+      el('span', { class: 'badge' }, row.role === 'owner' ? 'owner' : 'staff'),
       row.role === 'staff'
         ? el('button', {
           type: 'button', class: 'danger',
@@ -547,7 +560,7 @@ async function renderStaff() {
               }, 'Access removed')
             }
           }
-        }, 'Remove')
+        }, withIcon('trash', 'Remove'))
         : el('span', {})))
   )
 }
@@ -576,10 +589,10 @@ async function renderLog() {
       const who = row.user_id === user.id ? 'you' : (row.user_id ? row.user_id.slice(0, 8) : 'platform')
 
       return el('div', { class: 'log-row' },
-        el('span', { class: 'muted' }, new Date(row.created_at).toLocaleString('en-GB')),
+        el('span', { class: 'muted' }, [icon('clock'), el('span', { text: new Date(row.created_at).toLocaleString('en-GB') })]),
         el('span', {}, `${TABLES[row.table_name] ?? row.table_name} ${ACTIONS[row.action] ?? row.action}`),
         el('strong', {}, title),
-        el('span', { class: 'muted' }, who))
+        el('span', { class: 'muted' }, [icon('user'), el('span', { text: who })]))
     }) : el('p', { class: 'empty' }, 'No changes yet.'))
 }
 
@@ -588,10 +601,15 @@ async function renderLog() {
 function renderSecurity() {
   fill(
     $('#tab-security'),
-    el('p', {}, `Plan: ${restaurant.plan === 'standard' ? 'Standard' : 'Free'} (changed only by the platform administrator).`),
-    el('p', {}, restaurant.require_mfa
-      ? 'Two-factor protection is on: changes are possible only after signing in with an app code.'
-      : 'Two-factor protection is turned off by the platform administrator.'),
+    el('p', {}, [icon('gear'), el('span', { text: `Plan: ${restaurant.plan === 'standard' ? 'Standard' : 'Free'} (changed only by the platform administrator).` })]),
+    el('p', {}, [
+      icon('shield-halved'),
+      el('span', {
+        text: restaurant.require_mfa
+          ? 'Two-factor protection is on: changes are possible only after signing in with an app code.'
+          : 'Two-factor protection is turned off by the platform administrator.'
+      })
+    ]),
     el('ul', { class: 'tips' },
       el('li', {}, 'Only the owner changes the menu, tables and staff. Staff see only orders.'),
       el('li', {}, 'Every change is written to the log together with the account.'),
@@ -615,6 +633,16 @@ async function renderOrdersTab() {
 
 // ---------- tabs ----------
 
+const TAB_ICON = {
+  menu: 'utensils',
+  orders: 'receipt',
+  info: 'circle-info',
+  tables: 'table',
+  staff: 'user',
+  log: 'chart-line',
+  security: 'shield-halved'
+}
+
 const loaders = {
   menu: async () => { await loadMenu(); renderMenu() },
   info: async () => renderInfo(),
@@ -622,7 +650,7 @@ const loaders = {
   staff: renderStaff,
   log: renderLog,
   security: async () => renderSecurity(),
-  orders: renderOrdersTab,
+  orders: renderOrdersTab
 }
 
 async function openTab(name) {
@@ -637,6 +665,15 @@ async function openTab(name) {
     console.error(error)
     notify(explain(error), true)
   }
+}
+
+// Put an icon in front of each tab label, once, at start-up.
+function decorateTabs() {
+  document.querySelectorAll('.tabs button').forEach((button) => {
+    const name = button.dataset.tab
+    const text = button.textContent.trim()
+    button.replaceChildren(icon(TAB_ICON[name]), el('span', { text }))
+  })
 }
 
 // ---------- screens & authentication ----------
@@ -791,6 +828,8 @@ document.querySelectorAll('.tabs button').forEach((button) => {
 supabase.auth.onAuthStateChange((event) => {
   if (event === 'SIGNED_OUT') showLogin()
 })
+
+decorateTabs()
 
 const { data: sessionData } = await supabase.auth.getSession()
 
