@@ -3,6 +3,7 @@ import { supabase } from './services/supabaseClient.js'
 import {
   LANGUAGES, buildI18n, newSourceId, parsePrice, normalizeCurrency
 } from './utils/i18n.js'
+import { loadOrders, ordersView } from './views/admin/ordersView.js'
 
 const slug = new URLSearchParams(window.location.search).get('restaurant') || 'demo'
 const $ = (selector) => document.querySelector(selector)
@@ -10,11 +11,12 @@ const $ = (selector) => document.querySelector(selector)
 let restaurant = null
 let user = null
 let role = null
+let ordersStatus = 'all'
 let menuId = null
 let menuInfo = null
 let data = { categories: [], subcategories: [], items: [], variants: [] }
 
-// ---------- tiny DOM helper: everything is built with textContent, never innerHTML ----------
+// ---------- tiny DOM helper: everything is built with textContent ----------
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag)
@@ -561,8 +563,8 @@ async function renderLog() {
 
   const ACTIONS = { INSERT: 'added', UPDATE: 'changed', DELETE: 'deleted' }
   const TABLES = {
-    categories: 'category', subcategories: 'subcategory', menu_items: 'dish', item_variants: 'variant',
-    restaurant_tables: 'table', restaurant_members: 'access'
+    categories: 'Category', subcategories: 'Subcategory', menu_items: 'Dish', item_variants: 'Variant',
+    restaurant_tables: 'Table', restaurant_members: 'Staff access'
   }
 
   fill(
@@ -571,10 +573,13 @@ async function renderLog() {
     rows.length ? rows.map((row) => {
       const record = row.new_row ?? row.old_row ?? {}
       const title = label(record.name) !== '—' ? label(record.name) : (record.label ?? '')
+      const who = row.user_id === user.id ? 'you' : (row.user_id ? row.user_id.slice(0, 8) : 'platform')
+
       return el('div', { class: 'log-row' },
-        new Date(row.created_at).toLocaleString('en-GB'),
-        `${TABLES[row.table_name] ?? row.table_name}`,
-        `${ACTIONS[row.action] ?? row.action} ${title} · ${row.user_id === user.id ? 'you' : (row.user_id ? row.user_id.slice(0, 8) : 'platform')}`)
+        el('span', { class: 'muted' }, new Date(row.created_at).toLocaleString('en-GB')),
+        el('span', {}, `${TABLES[row.table_name] ?? row.table_name} ${ACTIONS[row.action] ?? row.action}`),
+        el('strong', {}, title),
+        el('span', { class: 'muted' }, who))
     }) : el('p', { class: 'empty' }, 'No changes yet.'))
 }
 
@@ -594,6 +599,20 @@ function renderSecurity() {
       el('li', {}, 'Do not share your account with staff: give each person their own account.')))
 }
 
+async function renderOrdersTab() {
+  const box = $('#tab-orders')
+  const orders = await loadOrders(supabase, restaurant.id, ordersStatus)
+
+  fill(box, ordersView({
+    orders,
+    status: ordersStatus,
+    onStatus: (value) => {
+      ordersStatus = value
+      openTab('orders')
+    }
+  }))
+}
+
 // ---------- tabs ----------
 
 const loaders = {
@@ -602,7 +621,8 @@ const loaders = {
   tables: renderTables,
   staff: renderStaff,
   log: renderLog,
-  security: async () => renderSecurity()
+  security: async () => renderSecurity(),
+  orders: renderOrdersTab,
 }
 
 async function openTab(name) {

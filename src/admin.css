@@ -76,3 +76,19 @@ details.add > summary { color: #a8d493; }
   .log-row { grid-template-columns: 1fr; }
   .inline-form { flex-direction: column; }
 }
+
+.filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.filters button.active { font-weight: 700; }
+.order { border: 1px solid #2a3a2e; border-radius: 10px; margin: 8px 0; padding: 10px 14px; }
+.order-summary { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; cursor: pointer; }
+.order-summary .amount { margin-left: auto; font-weight: 700; }
+.order-body { margin-top: 10px; display: grid; gap: 8px; }
+.order-items li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.timeline { padding-left: 18px; }
+.timeline li { display: flex; flex-wrap: wrap; gap: 10px; padding: 3px 0; }
+.status-cancelled { color: #c0392b; }
+.status-served { color: #6a994e; }
+.reason { color: #d8a657; }
+.log-row { display: flex; flex-wrap: wrap; gap: 10px; padding: 8px 0; border-bottom: 1px solid #2a3a2e; }
+.filters button { background: transparent; color: inherit; border: 1px solid #2a3a2e; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.filters button.active { background: #2a3a2e; color: #f2f2f2; border-color: #386641; }
