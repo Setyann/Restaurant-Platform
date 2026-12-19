@@ -199,10 +199,12 @@ function statusBannerNode() {
     tracking: orderState.tracking,
     orderText,
     error: orderState.trackError,
+    reviewSent: orderState.reviewSent,
     onDismiss: () => {
       orderState.tracking = null
       saveTracking()
       renderOrderUI()
+      orderState.reviewSent = false
     },
     onCancel: cancelTracked,
     onReview: openReview
