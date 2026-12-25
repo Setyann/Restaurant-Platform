@@ -44,7 +44,7 @@ export function renderMenuView({
   }
 
   function renderItem(item) {
-    if (!item.isAvailable) return null
+    if (item.stockStatus === 'out') return null
 
     const variants = Array.isArray(item.variants) ? item.variants : []
 
@@ -68,7 +68,10 @@ export function renderMenuView({
 
     return el('article', { class: 'menu-item' }, [
       el('div', { class: 'menu-item-content' }, [
-        el('h3', { text: loc(item.name) }),
+      el('h3', { text: loc(item.name) }),
+        item.stockStatus === 'low'
+          ? el('span', { class: 'stock-low', text: orderText('stockLow') })
+          : null,
         el('p', { text: loc(item.description) }),
         priceBlock
       ])

@@ -239,7 +239,7 @@ async function loadMenu() {
   const [categories, subcategories, items, variants] = await Promise.all([
     query('categories', 'id, source_id, name, sort_order'),
     query('subcategories', 'id, category_id, name, sort_order'),
-    query('menu_items', 'id, category_id, subcategory_id, name, description, price, currency, is_available, sort_order'),
+    query('menu_items', 'id, category_id, subcategory_id, name, description, price, currency, is_available, stock_status, sort_order'),
     query('item_variants', 'id, item_id, name, price, currency, sort_order')
   ])
 
@@ -266,7 +266,15 @@ function itemFields(item, subcategoryId, subs) {
       key: 'subcategory_id', kind: 'select', label: 'Subcategory', value: item?.subcategory_id ?? subcategoryId ?? '',
       options: [{ value: '', label: '— no subcategory —' }, ...subs.map((s) => ({ value: s.id, label: label(s.name) }))]
     }] : []),
-    { key: 'is_available', kind: 'checkbox', label: 'Available to guests', value: item?.is_available ?? true },
+    {
+      key: 'stock_status', kind: 'select', label: 'Status',
+      value: item?.stock_status ?? 'available',
+      options: [
+        { value: 'available', label: 'Available' },
+        { value: 'low', label: 'Low stock' },
+        { value: 'out', label: 'Out of stock' }
+      ]
+    },
     { key: 'sort_order', kind: 'number', label: 'Order', value: item?.sort_order ?? 0 }
   ]
 }
@@ -295,7 +303,7 @@ function itemBlock(item, subs) {
   const price = variants.length ? `${variants.length} var.` : (item.price ?? '—')
 
   const summary = el('span', {}, `${label(item.name)} · ${price} ${item.currency ?? ''}`,
-    item.is_available ? null : el('span', { class: 'badge' }, 'hidden'))
+    item.stock_status === 'available' ? null : el('span', { class: 'badge' }, item.stock_status === 'low' ? 'low' : 'out'))
 
   return el('details', { class: 'entity', 'data-key': `i:${item.id}` },
     el('summary', {}, summary),
@@ -420,22 +428,22 @@ function renderInfo() {
   const info = restaurant.info ?? {}
 
   const details = section('info-form', 'Details', buildForm([
-      { key: 'about', kind: 'i18n-long', label: 'About the restaurant', value: info.about },
-      { key: 'address', kind: 'text', label: 'Address', value: info.address, maxLength: 200 },
-      { key: 'hours', kind: 'text', label: 'Opening hours (for example, Mon–Sun 09:00–22:00)', value: info.hours, maxLength: 200 },
-      { key: 'phone', kind: 'text', label: 'Phone', value: info.phone, maxLength: 25, placeholder: '+374 10 123456' },
-      { key: 'email', kind: 'text', label: 'Contact email', value: info.email, maxLength: 120 },
-      { key: 'website', kind: 'text', label: 'Website', value: info.website, maxLength: 200, placeholder: 'https://' }
-    ], {
-      saveLabel: 'Save details',
-      onSave: async (payload) => {
-        const { error } = await supabase.rpc('update_restaurant_info', {
-          p_restaurant: restaurant.id, p_info: payload
-        })
-        if (error) throw error
-        restaurant.info = payload
-      }
-    }))
+    { key: 'about', kind: 'i18n-long', label: 'About the restaurant', value: info.about },
+    { key: 'address', kind: 'text', label: 'Address', value: info.address, maxLength: 200 },
+    { key: 'hours', kind: 'text', label: 'Opening hours (for example, Mon–Sun 09:00–22:00)', value: info.hours, maxLength: 200 },
+    { key: 'phone', kind: 'text', label: 'Phone', value: info.phone, maxLength: 25, placeholder: '+374 10 123456' },
+    { key: 'email', kind: 'text', label: 'Contact email', value: info.email, maxLength: 120 },
+    { key: 'website', kind: 'text', label: 'Website', value: info.website, maxLength: 200, placeholder: 'https://' }
+  ], {
+    saveLabel: 'Save details',
+    onSave: async (payload) => {
+      const { error } = await supabase.rpc('update_restaurant_info', {
+        p_restaurant: restaurant.id, p_info: payload
+      })
+      if (error) throw error
+      restaurant.info = payload
+    }
+  }))
   details.open = true
 
   fill(

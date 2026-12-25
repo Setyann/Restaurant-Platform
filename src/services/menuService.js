@@ -73,7 +73,7 @@ async function loadMenuContent(publishedMenu) {
 
     supabase
       .from('menu_items')
-      .select('id, source_id, category_id, subcategory_id, name, description, price, currency, image, is_available, sort_order')
+      .select('id, source_id, category_id, subcategory_id, name, description, price, currency, image, is_available, stock_status, sort_order')
       .eq('menu_id', menuId)
       .order('sort_order'),
 
@@ -116,6 +116,7 @@ async function loadMenuContent(publishedMenu) {
     currency: item.currency,
     image: item.image,
     isAvailable: item.is_available,
+    stockStatus: item.stock_status,
     sortOrder: item.sort_order,
     variants: variantRows
       .filter((variant) => variant.item_id === item.id)

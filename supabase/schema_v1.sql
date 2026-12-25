@@ -115,8 +115,15 @@ CREATE TABLE IF NOT EXISTS public.menu_items (
   currency       text NOT NULL DEFAULT 'AMD',
   image          text,
   is_available   boolean NOT NULL DEFAULT true,
+  stock_status   text NOT NULL DEFAULT 'available'
+                 CHECK (stock_status IN ('available', 'low', 'out')),
   sort_order     integer NOT NULL DEFAULT 0
 );
+
+-- Existing rows (if any) take their status from is_available.
+UPDATE public.menu_items
+   SET stock_status = CASE WHEN is_available THEN 'available' ELSE 'out' END
+ WHERE stock_status IS NULL;
 
 CREATE TABLE IF NOT EXISTS public.item_variants (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -483,8 +490,8 @@ BEGIN
     IF v_qty IS NULL OR v_qty NOT BETWEEN 1 AND 20 THEN RAISE EXCEPTION 'invalid_items'; END IF;
 
     SELECT * INTO mi FROM public.menu_items
-     WHERE menu_id = v_menu AND source_id = (line ->> 'item');
-    IF NOT FOUND OR mi.is_available IS NOT TRUE THEN RAISE EXCEPTION 'item_unavailable'; END IF;
+    WHERE menu_id = v_menu AND source_id = (line ->> 'item');
+    IF NOT FOUND OR mi.stock_status = 'out' THEN RAISE EXCEPTION 'item_unavailable'; END IF;
 
     IF nullif(line ->> 'variant', '') IS NOT NULL THEN
       SELECT * INTO vr FROM public.item_variants
@@ -794,9 +801,9 @@ BEGIN
       FOR i IN SELECT * FROM public.menu_items
                 WHERE menu_id = v_src AND subcategory_id = s.id ORDER BY sort_order LOOP
         INSERT INTO public.menu_items (menu_id, category_id, subcategory_id, source_id, name,
-                                       description, price, currency, image, is_available, sort_order)
+                                       description, price, currency, image, is_available, stock_status, sort_order)
         VALUES (v_draft, v_new_cat, v_new_sub, i.source_id, i.name, i.description, i.price,
-                i.currency, i.image, i.is_available, i.sort_order)
+                i.currency, i.image, i.is_available, i.stock_status, i.sort_order)
         RETURNING id INTO v_new_item;
 
         INSERT INTO public.item_variants (menu_id, item_id, source_id, name, price, currency, sort_order)
@@ -808,9 +815,9 @@ BEGIN
     FOR i IN SELECT * FROM public.menu_items
               WHERE menu_id = v_src AND category_id = c.id AND subcategory_id IS NULL ORDER BY sort_order LOOP
       INSERT INTO public.menu_items (menu_id, category_id, subcategory_id, source_id, name,
-                                     description, price, currency, image, is_available, sort_order)
+                                     description, price, currency, image, is_available, stock_status, sort_order)
       VALUES (v_draft, v_new_cat, NULL, i.source_id, i.name, i.description, i.price,
-              i.currency, i.image, i.is_available, i.sort_order)
+              i.currency, i.image, i.is_available, i.stock_status, i.sort_order)
       RETURNING id INTO v_new_item;
 
       INSERT INTO public.item_variants (menu_id, item_id, source_id, name, price, currency, sort_order)
