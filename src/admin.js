@@ -16,6 +16,7 @@ let role = null
 let ordersStatus = 'all'
 let menuId = null
 let menuInfo = null
+let lastSavedKey = null
 let data = { categories: [], subcategories: [], items: [], variants: [] }
 
 // ---------- tiny DOM helper: everything is built with textContent ----------
@@ -88,6 +89,15 @@ function notify(message, isError = false) {
   box.hidden = false
   clearTimeout(noticeTimer)
   noticeTimer = setTimeout(() => { box.hidden = true }, 5000)
+}
+
+// Opens the saved block and gives it a green frame for a few seconds.
+function highlight(key) {
+  const node = document.querySelector(`details[data-key="${CSS.escape(key)}"]`)
+  if (!node) return
+  node.open = true
+  node.classList.add('just-saved')
+  setTimeout(() => node.classList.remove('just-saved'), 4000)
 }
 
 async function act(task, success) {
@@ -310,6 +320,7 @@ function itemBlock(item, subs) {
     el('div', { class: 'body' },
       buildForm(itemFields(item, null, subs), {
         onSave: async (payload) => {
+          lastSavedKey = `i:${item.id}`
           await updateRow('menu_items', item.id, { ...payload, is_available: payload.stock_status !== 'out' })
           await refreshMenu()
         },
@@ -399,9 +410,15 @@ function renderMenu() {
     return
   }
 
-  const status = restaurant.published_version
-    ? `Draft (not published). Guests see version ${restaurant.published_version} until you publish.`
-    : 'Draft (not published). Guests do not see the menu yet.'
+  const published = restaurant.published_version
+  const draftVersion = menuInfo?.version ?? 0
+  const hasChanges = published == null || draftVersion > published
+
+  const status = published == null
+    ? 'Menu not published yet. Guests cannot see it.'
+    : hasChanges
+      ? 'Draft differs from the published menu. Press “Publish menu” so guests see the changes.'
+      : 'Published. Guests see this version.'
 
   fill(
     box,
@@ -423,6 +440,11 @@ function renderMenu() {
   box.querySelectorAll('details[data-key]').forEach((node) => {
     if (open.has(node.dataset.key)) node.open = true
   })
+
+  if (lastSavedKey) {
+    highlight(lastSavedKey)
+    lastSavedKey = null
+  }
 }
 
 // ---------- restaurant info (shown in the guest footer) ----------

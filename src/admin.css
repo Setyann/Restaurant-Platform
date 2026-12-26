@@ -753,3 +753,9 @@ textarea:focus-visible {
     animation-duration: 0.01ms !important;
   }
 }
+
+details.entity.just-saved {
+  border-color: #2f7d4a;
+  box-shadow: 0 0 0 1px #2f7d4a;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
