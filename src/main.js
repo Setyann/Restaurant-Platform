@@ -414,7 +414,7 @@ if (orderingEnabled) {
   }, STATUS_POLL_MS)
 }
 
-const MENU_POLL_MS = 60000
+const MENU_POLL_MS = 10000
 let menuVersion = menuData.menu.version
 
 setInterval(async () => {
