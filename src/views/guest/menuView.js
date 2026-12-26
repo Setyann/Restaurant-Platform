@@ -80,7 +80,7 @@ export function renderMenuView({
 
   function renderCategory(category) {
     const available = menu.items
-      .filter((item) => item.categoryId === category.id && item.isAvailable)
+      .filter((item) => item.categoryId === category.id && item.stockStatus !== 'out')
       .sort(bySort)
 
     if (available.length === 0) return null

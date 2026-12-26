@@ -309,7 +309,10 @@ function itemBlock(item, subs) {
     el('summary', {}, summary),
     el('div', { class: 'body' },
       buildForm(itemFields(item, null, subs), {
-        onSave: async (payload) => { await updateRow('menu_items', item.id, payload); await refreshMenu() },
+        onSave: async (payload) => {
+          await updateRow('menu_items', item.id, { ...payload, is_available: payload.stock_status !== 'out' })
+          await refreshMenu()
+        },
         onDelete: async () => { await deleteRow('menu_items', item.id); await refreshMenu() },
         deleteText: 'Delete this dish and all its variants?'
       }),

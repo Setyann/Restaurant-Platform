@@ -31,7 +31,7 @@ if (menuData.status !== 'ok') {
   throw new Error(`Menu not loaded: ${menuData.status}`)
 }
 
-const { restaurant, menu } = menuData
+let { restaurant, menu } = menuData
 
 const validationErrors = validateMenu({ restaurant, menu })
 
@@ -413,5 +413,23 @@ if (orderingEnabled) {
     if (!document.hidden) refreshTracking()
   }, STATUS_POLL_MS)
 }
+
+const MENU_POLL_MS = 60000
+let menuVersion = menuData.menu.version
+
+setInterval(async () => {
+  if (document.hidden) return
+  try {
+    const fresh = await getMenu(restaurant.slug)
+    if (fresh?.status === 'ok' && fresh.menu.version !== menuVersion) {
+      menuVersion = fresh.menu.version
+      Object.assign(menuData, fresh);
+      ({ restaurant, menu } = menuData)
+      renderMenu()
+    }
+  } catch (error) {
+    console.error('Menu refresh failed:', error)
+  }
+}, MENU_POLL_MS)
 
 renderMenu()
