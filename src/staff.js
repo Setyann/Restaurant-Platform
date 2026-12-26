@@ -5,16 +5,26 @@ import { nextStatus, canCancel } from './utils/orderStatus.js'
 import { el, clear } from './ui/dom.js'
 import { icon } from './ui/icon.js'
 import { askCancelReason, STAFF_REASONS } from './views/common/cancelDialog.js'
+import { STAFF_TEXT, STAFF_LANGS } from './utils/staffText.js'
+
+const LANG_KEY = 'staff-language'
+
+const t = (key) => STAFF_TEXT[lang][key] ?? STAFF_TEXT.en[key] ?? key
 
 const slug = new URLSearchParams(window.location.search).get('restaurant') || 'demo'
 const POLL_MS = 5000
 const STAFF_ROLES = ['owner', 'staff']
 
 // Button label and icon for the action that moves an order to the next column.
-const NEXT_ACTION = {
-  new: { label: 'Accept', icon: 'circle-check' },
-  preparing: { label: 'Ready', icon: 'bell-concierge' },
-  ready: { label: 'Served', icon: 'utensils' }
+// Button label and icon for the action that moves an order to the next column.
+function nextAction(status) {
+  const map = {
+    new: { key: 'actAccept', icon: 'circle-check' },
+    preparing: { key: 'actReady', icon: 'bell-concierge' },
+    ready: { key: 'actServed', icon: 'utensils' }
+  }
+  const entry = map[status]
+  return entry ? { label: t(entry.key), icon: entry.icon } : null
 }
 
 const $ = (selector) => document.querySelector(selector)
@@ -24,6 +34,7 @@ const loginStatus = $('#login-status')
 const boardStatus = $('#board-status')
 const soundButton = $('#sound-button')
 
+let lang = 'en'
 let restaurant = null
 let timer = null
 let loading = false
@@ -32,6 +43,11 @@ let soundOn = false
 let audioContext = null
 const seenNewIds = new Set()
 
+try {
+  const saved = localStorage.getItem(LANG_KEY)
+  if (STAFF_LANGS.includes(saved)) lang = saved
+} catch { /* storage unavailable */ }
+
 function pickName(value) {
   if (!value || typeof value !== 'object') return ''
   return value.ru || value.en || value.hy || ''
@@ -39,7 +55,7 @@ function pickName(value) {
 
 function formatMoney(amount, currency) {
   try {
-    return new Intl.NumberFormat('en', {
+    return new Intl.NumberFormat(lang === 'hy' ? 'hy-AM' : lang === 'ru' ? 'ru-RU' : 'en', {
       style: 'currency', currency, maximumFractionDigits: 0
     }).format(amount)
   } catch {
@@ -48,7 +64,8 @@ function formatMoney(amount, currency) {
 }
 
 function formatTime(value) {
-  return new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  const locale = lang === 'hy' ? 'hy-AM' : lang === 'ru' ? 'ru-RU' : 'en-GB'
+  return new Date(value).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
 }
 
 // A soft two-note chime: each tone fades in and out, so there is no harsh click.
@@ -86,7 +103,7 @@ function beep() {
 function setSoundLabel() {
   soundButton.replaceChildren(
     icon(soundOn ? 'bell' : 'bell-slash'),
-    el('span', { text: soundOn ? 'Sound on' : 'Sound off' })
+    el('span', { text: soundOn ? t('soundOn') : t('soundOff') })
   )
   soundButton.setAttribute('aria-pressed', String(soundOn))
 }
@@ -113,17 +130,17 @@ function showBoard(locked) {
   boardView.hidden = false
   $('#locked-message').hidden = !locked
   $('#columns').hidden = locked
-  $('#board-title').textContent = `Orders · ${restaurant.slug}`
+  $('#board-title').textContent = `${t('title')} · ${restaurant.slug}`
 }
 
 async function checkAccess(user) {
   try {
     const found = await service.findRestaurant(slug)
-    if (!found) return showLogin('Restaurant not found.')
+    if (!found) return showLogin(t('notFound'))
 
     const role = await service.getMembershipRole(found.id, user.id)
     if (!STAFF_ROLES.includes(role)) {
-      return showLogin('This account has no access to this restaurant.')
+      return showLogin(t('noAccess'))
     }
 
     restaurant = found
@@ -136,7 +153,7 @@ async function checkAccess(user) {
     }
   } catch (error) {
     console.error('Access check failed:', error)
-    showLogin('Could not check access. Please try again.')
+    showLogin(t('checkFailed'))
   }
 }
 
@@ -156,10 +173,10 @@ async function refresh() {
     firstLoad = false
 
     document.title = newIds.length > 0 ? `(${newIds.length}) Orders` : 'Orders'
-    boardStatus.textContent = `Updated ${formatTime(new Date())}`
+    boardStatus.textContent = `${t('updated')} ${formatTime(new Date())}`
   } catch (error) {
     console.error('Loading orders failed:', error)
-    boardStatus.textContent = 'Connection lost. Retrying…'
+    boardStatus.textContent = t('connectionLost')
   } finally {
     loading = false
   }
@@ -172,7 +189,7 @@ function renderBoard(orders, fresh) {
     clear(cards)
 
     if (list.length === 0) {
-      cards.append(el('p', { class: 'empty', text: 'No orders' }))
+      cards.append(el('p', { class: 'empty', text: t('noOrders') }))
       return
     }
 
@@ -181,7 +198,7 @@ function renderBoard(orders, fresh) {
 }
 
 function orderCard(order, fresh) {
-  const action = NEXT_ACTION[order.status]
+  const action = nextAction(order.status)
   const target = nextStatus(order.status)
 
   const buttons = el('div', { class: 'card-buttons' }, [
@@ -190,7 +207,7 @@ function orderCard(order, fresh) {
           type: 'button',
           class: 'danger',
           onclick: () => cancelOrder(order, buttons)
-        }, [icon('ban'), el('span', { text: 'Cancel' })])
+        }, [icon('ban'), el('span', { text: t('cancel') })])
       : null,
     target && action
       ? el('button', {
@@ -201,11 +218,11 @@ function orderCard(order, fresh) {
       : null
   ])
 
-  const type = order.fulfillment === 'takeaway' ? 'Takeaway' : 'Dine-in'
+  const type = order.fulfillment === 'takeaway' ? t('takeaway') : t('dineIn')
 
   return el('article', { class: fresh ? 'card fresh' : 'card' }, [
     el('div', { class: 'card-head' }, [
-      el('strong', { text: `#${order.order_number} · table ${order.table_label}` }),
+      el('strong', { text: `#${order.order_number} · ${t('table')} ${order.table_label}` }),
       el('span', { class: 'muted time' }, [icon('clock'), el('span', { text: formatTime(order.created_at) })])
     ]),
     el('p', { class: 'muted', text: type }),
@@ -224,7 +241,7 @@ function orderCard(order, fresh) {
 }
 
 async function cancelOrder(order, buttons) {
-  const reason = await askCancelReason('en', STAFF_REASONS)
+  const reason = await askCancelReason(lang, STAFF_REASONS)
   if (!reason) return
   await runChange(order.id, 'cancelled', reason, buttons)
 }
@@ -236,7 +253,7 @@ async function runChange(orderId, status, reason, buttons) {
     await service.setOrderStatus(orderId, status, reason)
   } catch (error) {
     console.error('Status change failed:', error)
-    boardStatus.textContent = `Could not change the status: ${error.message}`
+    boardStatus.textContent = t('statusFailed')
   }
 
   await refresh()
@@ -253,7 +270,7 @@ $('#login-form').addEventListener('submit', async (event) => {
     await checkAccess(user)
   } catch (error) {
     console.error('Login failed:', error)
-    showLogin('Sign-in failed. Check your email and password.')
+    showLogin(t('signInFailed'))
   } finally {
     submit.disabled = false
   }
@@ -261,7 +278,7 @@ $('#login-form').addEventListener('submit', async (event) => {
 
 $('#logout-button').addEventListener('click', async () => {
   await service.signOut()
-  showLogin('You have signed out.')
+  showLogin(t('signedOut'))
 })
 
 soundButton.addEventListener('click', () => {
@@ -270,6 +287,28 @@ soundButton.addEventListener('click', () => {
   setSoundLabel()
   if (soundOn) beep()
 })
+
+// Language switch: re-render static texts and the board, and remember the choice.
+function applyLang(next) {
+  if (!STAFF_LANGS.includes(next)) return
+  lang = next
+  try { localStorage.setItem(LANG_KEY, lang) } catch { /* ignore */ }
+
+  document.documentElement.lang = lang
+  document.querySelectorAll('.lang button').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.lang === lang))
+  })
+
+  $('#login-title') && ($('#login-title').textContent = t('title'))
+  setSoundLabel()
+  if (restaurant) refresh()
+}
+
+document.querySelectorAll('.lang button').forEach((button) => {
+  button.addEventListener('click', () => applyLang(button.dataset.lang))
+})
+
+applyLang(lang)
 
 setSoundLabel()
 
