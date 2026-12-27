@@ -3,19 +3,34 @@ import { supabase } from './services/supabaseClient.js'
 import {
   LANGUAGES, buildI18n, newSourceId, parsePrice, normalizeCurrency
 } from './utils/i18n.js'
-import { el as domEl } from './ui/dom.js'
 import { icon } from './ui/icon.js'
 import { loadOrders, ordersView } from './views/admin/ordersView.js'
+import { ADMIN_TEXT, ADMIN_LANGS } from './utils/adminText.js'
 
 const slug = new URLSearchParams(window.location.search).get('restaurant') || 'demo'
 const $ = (selector) => document.querySelector(selector)
 
+// ---------- language ----------
+
+const LANG_KEY = 'admin-language'
+const LOCALES = { hy: 'hy-AM', ru: 'ru-RU', en: 'en-GB' }
+let lang = 'ru'
+try {
+  const saved = localStorage.getItem(LANG_KEY)
+  if (ADMIN_LANGS.includes(saved)) lang = saved
+} catch { /* storage unavailable */ }
+
+const t = (key) => ADMIN_TEXT[lang][key] ?? ADMIN_TEXT.en[key] ?? key
+
 let restaurant = null
 let user = null
-let role = null
 let ordersStatus = 'all'
+let currentTab = 'menu'
+let loginKey = ''
+let mfaFactorId = null
+let mfaMode = 'verify'
 let menuId = null
-let menuInfo = null
+let hasChanges = false
 let lastSavedKey = null
 let data = { categories: [], subcategories: [], items: [], variants: [] }
 
@@ -50,34 +65,41 @@ function withIcon(name, text) {
   return [icon(name), el('span', { text })]
 }
 
-const label = (value) => value?.ru || value?.en || value?.hy || '—'
+const label = (value) => value?.[lang] || value?.ru || value?.en || value?.hy || '—'
 const bySort = (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
 
 // ---------- messages ----------
 
-const MESSAGES = {
-  name_required: 'Enter a name in at least one language.',
-  too_long: 'The text is too long.',
-  bad_price: 'The price is not valid.',
-  bad_currency: 'Currency must be three Latin letters, for example AMD.',
-  bad_number: 'Order must be a whole number from 0 to 100000.',
-  forbidden: 'Not allowed, or 2FA is not active for this session. Sign out and sign in again.',
-  not_allowed: 'Not allowed.',
-  user_not_found: 'No account with this email. The platform administrator creates accounts.',
-  already_member: 'This person is already on the team.',
-  not_found: 'Item not found.',
-  invalid_info: 'Check the details: the phone, email or website format is not valid, or a text is too long.'
+// Order matters: 'user_not_found' must be checked before 'not_found'.
+const ERROR_KEYS = {
+  name_required: 'errName',
+  too_long: 'errTooLong',
+  bad_price: 'errPrice',
+  bad_currency: 'errCurrency',
+  bad_number: 'errNumber',
+  forbidden: 'errForbidden',
+  not_allowed: 'errNotAllowed',
+  user_not_found: 'errNoAccount',
+  already_member: 'errAlreadyMember',
+  not_found: 'errNotFound',
+  invalid_info: 'errInvalidInfo'
+}
+
+const UNKNOWN_ERROR = {
+  hy: 'Գործողությունը չհաջողվեց։ Փորձեք նորից։',
+  ru: 'Действие не удалось. Попробуйте ещё раз.',
+  en: 'The action failed. Please try again.'
 }
 
 function explain(error) {
   const text = String(error?.message ?? '')
-  const known = Object.keys(MESSAGES).find((key) => text.includes(key))
-  if (known) return MESSAGES[known]
-  if (error?.code === '42501' || /row-level security|permission denied/i.test(text)) return MESSAGES.forbidden
-  if (error?.code === '23505') return 'This value already exists.'
-  if (error?.code === '23503') return 'Cannot delete: related items exist (for example, dishes in this category).'
-  if (error?.code === '23514') return 'The data did not pass validation (length, format or price).'
-  return 'The action failed. Please try again.'
+  const known = Object.keys(ERROR_KEYS).find((key) => text.includes(key))
+  if (known) return t(ERROR_KEYS[known])
+  if (error?.code === '42501' || /row-level security|permission denied/i.test(text)) return t('errForbidden')
+  if (error?.code === '23505') return t('errExists')
+  if (error?.code === '23503') return t('errRelated')
+  if (error?.code === '23514') return t('errValidation')
+  return UNKNOWN_ERROR[lang]
 }
 
 let noticeTimer = null
@@ -100,10 +122,10 @@ function highlight(key) {
   setTimeout(() => node.classList.remove('just-saved'), 4000)
 }
 
-async function act(task, success) {
+async function act(task, successKey) {
   try {
     await task()
-    if (success) notify(success)
+    if (successKey) notify(t(successKey))
   } catch (error) {
     console.error(error)
     notify(explain(error), true)
@@ -151,7 +173,7 @@ function i18nField(title, value, multiline) {
   }
 }
 
-function buildForm(spec, { onSave, onDelete, saveLabel = 'Save', deleteText = 'Delete? This cannot be undone.' }) {
+function buildForm(spec, { onSave, onDelete, saveLabel = t('save'), deleteText }) {
   const readers = []
   const form = el('form', { class: 'entity-form' })
 
@@ -163,10 +185,6 @@ function buildForm(spec, { onSave, onDelete, saveLabel = 'Save', deleteText = 'D
       readers.push([field.key, () => buildI18n(part.read(), {
         required: field.required, maxLength: long ? 1500 : 300
       })])
-    } else if (field.kind === 'checkbox') {
-      const control = el('input', { type: 'checkbox', checked: Boolean(field.value) })
-      form.append(el('label', { class: 'check' }, control, field.label))
-      readers.push([field.key, () => control.checked])
     } else if (field.kind === 'select') {
       const control = el('select', {}, field.options.map((option) =>
         el('option', { value: option.value, selected: String(option.value) === String(field.value ?? '') }, option.label)))
@@ -198,9 +216,9 @@ function buildForm(spec, { onSave, onDelete, saveLabel = 'Save', deleteText = 'D
       type: 'button',
       class: 'danger',
       onclick: () => {
-        if (window.confirm(deleteText)) act(onDelete, 'Deleted')
+        if (window.confirm(deleteText)) act(onDelete, 'deleted')
       }
-    }, withIcon('trash', 'Delete')))
+    }, withIcon('trash', t('delete'))))
   }
 
   form.append(buttons)
@@ -211,7 +229,7 @@ function buildForm(spec, { onSave, onDelete, saveLabel = 'Save', deleteText = 'D
       const payload = {}
       for (const [key, read] of readers) payload[key] = read()
       await onSave(payload)
-    }, 'Saved')
+    }, 'saved')
   })
 
   return form
@@ -224,6 +242,40 @@ function section(key, title, ...body) {
 
 // ---------- menu editor ----------
 
+async function loadRows(id) {
+  const query = (table, columns) => supabase.from(table).select(columns).eq('menu_id', id)
+  const results = await Promise.all([
+    query('categories', 'id, source_id, name, sort_order'),
+    query('subcategories', 'id, source_id, category_id, name, sort_order'),
+    query('menu_items', 'id, source_id, category_id, subcategory_id, name, description, price, currency, is_available, stock_status, sort_order'),
+    query('item_variants', 'id, source_id, item_id, name, price, currency, sort_order')
+  ])
+
+  for (const result of results) if (result.error) throw result.error
+
+  const [categories, subcategories, items, variants] = results.map((result) => result.data)
+  return { categories, subcategories, items, variants }
+}
+
+// The content of a menu without database ids, so a draft and the published
+// menu can be compared. Parents are referenced by source_id.
+function menuSignature({ categories, subcategories, items, variants }) {
+  const refs = (rows) => new Map(rows.map((row) => [row.id, row.source_id ?? JSON.stringify(row.name)]))
+  const category = refs(categories)
+  const subcategory = refs(subcategories)
+  const item = refs(items)
+
+  const lines = [
+    ...categories.map((r) => ['c', r.source_id, r.name, r.sort_order]),
+    ...subcategories.map((r) => ['s', r.source_id, category.get(r.category_id), r.name, r.sort_order]),
+    ...items.map((r) => ['i', r.source_id, category.get(r.category_id), subcategory.get(r.subcategory_id),
+      r.name, r.description, r.price, r.currency, r.stock_status, r.sort_order]),
+    ...variants.map((r) => ['v', r.source_id, item.get(r.item_id), r.name, r.price, r.currency, r.sort_order])
+  ]
+
+  return lines.map((line) => JSON.stringify(line)).sort().join('\n')
+}
+
 // Owners work on the draft. If there is no draft yet, a copy of the published
 // menu is made, so the owner starts from the current menu, not from zero.
 async function loadMenu() {
@@ -232,33 +284,24 @@ async function loadMenu() {
   })
   if (draftError) throw draftError
 
-  const { data: menu, error } = await supabase
-    .from('menus').select('id, version, status, published_at')
-    .eq('id', draftId).maybeSingle()
-  if (error) throw error
-
-  menuInfo = menu
-  menuId = menu?.id ?? null
+  menuId = draftId ?? null
 
   if (!menuId) {
     data = { categories: [], subcategories: [], items: [], variants: [] }
     return
   }
 
-  const query = (table, columns) => supabase.from(table).select(columns).eq('menu_id', menuId)
-  const [categories, subcategories, items, variants] = await Promise.all([
-    query('categories', 'id, source_id, name, sort_order'),
-    query('subcategories', 'id, category_id, name, sort_order'),
-    query('menu_items', 'id, category_id, subcategory_id, name, description, price, currency, is_available, stock_status, sort_order'),
-    query('item_variants', 'id, item_id, name, price, currency, sort_order')
-  ])
+  const { data: live, error } = await supabase
+    .from('menus').select('id, version')
+    .eq('restaurant_id', restaurant.id).eq('status', 'published')
+    .order('version', { ascending: false }).limit(1).maybeSingle()
+  if (error) throw error
 
-  for (const result of [categories, subcategories, items, variants]) if (result.error) throw result.error
+  restaurant.published_version = live?.version ?? null
 
-  data = {
-    categories: categories.data, subcategories: subcategories.data,
-    items: items.data, variants: variants.data
-  }
+  const [draft, published] = await Promise.all([loadRows(menuId), live ? loadRows(live.id) : null])
+  data = draft
+  hasChanges = !published || menuSignature(draft) !== menuSignature(published)
 }
 
 async function refreshMenu() {
@@ -268,35 +311,35 @@ async function refreshMenu() {
 
 function itemFields(item, subcategoryId, subs) {
   return [
-    { key: 'name', kind: 'i18n', label: 'Name', value: item?.name, required: true },
-    { key: 'description', kind: 'i18n-long', label: 'Description', value: item?.description },
-    { key: 'price', kind: 'price', label: 'Price (leave empty if the dish has variants)', value: item?.price },
-    { key: 'currency', kind: 'currency', label: 'Currency', value: item?.currency ?? 'AMD' },
+    { key: 'name', kind: 'i18n', label: t('labelName'), value: item?.name, required: true },
+    { key: 'description', kind: 'i18n-long', label: t('labelDescription'), value: item?.description },
+    { key: 'price', kind: 'price', label: t('labelPriceVariants'), value: item?.price },
+    { key: 'currency', kind: 'currency', label: t('labelCurrency'), value: item?.currency ?? 'AMD' },
     ...(subs ? [{
-      key: 'subcategory_id', kind: 'select', label: 'Subcategory', value: item?.subcategory_id ?? subcategoryId ?? '',
-      options: [{ value: '', label: '— no subcategory —' }, ...subs.map((s) => ({ value: s.id, label: label(s.name) }))]
+      key: 'subcategory_id', kind: 'select', label: t('labelSubcategory'), value: item?.subcategory_id ?? subcategoryId ?? '',
+      options: [{ value: '', label: t('noSubcategory') }, ...subs.map((s) => ({ value: s.id, label: label(s.name) }))]
     }] : []),
     {
-      key: 'stock_status', kind: 'select', label: 'Status',
+      key: 'stock_status', kind: 'select', label: t('labelStatus'),
       value: item?.stock_status ?? 'available',
       options: [
-        { value: 'available', label: 'Available' },
-        { value: 'low', label: 'Low stock' },
-        { value: 'out', label: 'Out of stock' }
+        { value: 'available', label: t('stAvailable') },
+        { value: 'low', label: t('stLow') },
+        { value: 'out', label: t('stOut') }
       ]
     },
-    { key: 'sort_order', kind: 'number', label: 'Order', value: item?.sort_order ?? 0 }
+    { key: 'sort_order', kind: 'number', label: t('labelOrder'), value: item?.sort_order ?? 0 }
   ]
 }
 
 function variantBlock(item, variant) {
   return el('div', { class: 'variant' }, buildForm([
-    { key: 'name', kind: 'i18n', label: 'Variant (for example, Large)', value: variant?.name, required: true },
-    { key: 'price', kind: 'price', label: 'Price', value: variant?.price },
-    { key: 'currency', kind: 'currency', label: 'Currency', value: variant?.currency ?? item.currency ?? 'AMD' },
-    { key: 'sort_order', kind: 'number', label: 'Order', value: variant?.sort_order ?? 0 }
+    { key: 'name', kind: 'i18n', label: t('labelVariantName'), value: variant?.name, required: true },
+    { key: 'price', kind: 'price', label: t('labelPrice'), value: variant?.price },
+    { key: 'currency', kind: 'currency', label: t('labelCurrency'), value: variant?.currency ?? item.currency ?? 'AMD' },
+    { key: 'sort_order', kind: 'number', label: t('labelOrder'), value: variant?.sort_order ?? 0 }
   ], {
-    saveLabel: variant ? 'Save variant' : 'Add variant',
+    saveLabel: variant ? t('saveVariant') : t('addVariant'),
     onSave: async (payload) => {
       if (payload.price === null) throw new Error('bad_price')
       if (variant) await updateRow('item_variants', variant.id, payload)
@@ -304,16 +347,18 @@ function variantBlock(item, variant) {
       await refreshMenu()
     },
     onDelete: variant ? async () => { await deleteRow('item_variants', variant.id); await refreshMenu() } : null,
-    deleteText: 'Delete this variant?'
+    deleteText: t('confirmDeleteVariant')
   }))
 }
 
 function itemBlock(item, subs) {
   const variants = data.variants.filter((v) => v.item_id === item.id).sort(bySort)
-  const price = variants.length ? `${variants.length} var.` : (item.price ?? '—')
+  const price = variants.length ? `${variants.length} ${t('variantsCount')}` : (item.price ?? '—')
 
   const summary = el('span', {}, `${label(item.name)} · ${price} ${item.currency ?? ''}`,
-    item.stock_status === 'available' ? null : el('span', { class: 'badge' }, item.stock_status === 'low' ? 'low' : 'out'))
+    item.stock_status === 'available'
+      ? null
+      : el('span', { class: 'badge' }, t(item.stock_status === 'low' ? 'badgeLow' : 'badgeOut')))
 
   return el('details', { class: 'entity', 'data-key': `i:${item.id}` },
     el('summary', {}, summary),
@@ -325,11 +370,11 @@ function itemBlock(item, subs) {
           await refreshMenu()
         },
         onDelete: async () => { await deleteRow('menu_items', item.id); await refreshMenu() },
-        deleteText: 'Delete this dish and all its variants?'
+        deleteText: t('confirmDeleteDish')
       }),
-      el('h4', {}, 'Variants'),
+      el('h4', {}, t('variantsHeader')),
       variants.map((variant) => variantBlock(item, variant)),
-      section(`av:${item.id}`, '＋ Add variant', variantBlock(item, null))
+      section(`av:${item.id}`, `＋ ${t('addVariant')}`, variantBlock(item, null))
     ))
 }
 
@@ -337,45 +382,50 @@ function categoryBlock(category) {
   const subs = data.subcategories.filter((s) => s.category_id === category.id).sort(bySort)
   const items = data.items.filter((i) => i.category_id === category.id).sort(bySort)
 
-  const addItem = (subcategoryId) => section(`ai:${category.id}:${subcategoryId ?? ''}`, '＋ Add dish',
+  const addItem = (subcategoryId) => section(`ai:${category.id}:${subcategoryId ?? ''}`, `＋ ${t('addDish')}`,
     buildForm(itemFields(null, subcategoryId, null), {
-      saveLabel: 'Add dish',
+      saveLabel: t('addDish'),
       onSave: async (payload) => {
-        await insertRow('menu_items', 'i', { category_id: category.id, subcategory_id: subcategoryId, ...payload })
+        await insertRow('menu_items', 'i', {
+          category_id: category.id, subcategory_id: subcategoryId,
+          ...payload, is_available: payload.stock_status !== 'out'
+        })
         await refreshMenu()
       }
     }))
 
   return section(`c:${category.id}`, label(category.name),
     buildForm([
-      { key: 'name', kind: 'i18n', label: 'Category name', value: category.name, required: true },
-      { key: 'sort_order', kind: 'number', label: 'Order', value: category.sort_order ?? 0 }
+      { key: 'name', kind: 'i18n', label: t('labelCategoryName'), value: category.name, required: true },
+      { key: 'sort_order', kind: 'number', label: t('labelOrder'), value: category.sort_order ?? 0 }
     ], {
+      saveLabel: t('saveCategory'),
       onSave: async (payload) => { await updateRow('categories', category.id, payload); await refreshMenu() },
       onDelete: async () => { await deleteRow('categories', category.id); await refreshMenu() },
-      deleteText: 'Delete this category? It is possible only when it has no dishes.'
+      deleteText: t('confirmDeleteCategory')
     }),
-    el('h4', {}, 'Dishes'),
+    el('h4', {}, t('dishesHeader')),
     items.filter((i) => !i.subcategory_id).map((i) => itemBlock(i, subs)),
     addItem(null),
     subs.map((sub) => section(`s:${sub.id}`, `↳ ${label(sub.name)}`,
       buildForm([
-        { key: 'name', kind: 'i18n', label: 'Subcategory name', value: sub.name, required: true },
-        { key: 'sort_order', kind: 'number', label: 'Order', value: sub.sort_order ?? 0 }
+        { key: 'name', kind: 'i18n', label: t('labelSubcategoryName'), value: sub.name, required: true },
+        { key: 'sort_order', kind: 'number', label: t('labelOrder'), value: sub.sort_order ?? 0 }
       ], {
+        saveLabel: t('saveSubcategory'),
         onSave: async (payload) => { await updateRow('subcategories', sub.id, payload); await refreshMenu() },
         onDelete: async () => { await deleteRow('subcategories', sub.id); await refreshMenu() },
-        deleteText: 'Delete the subcategory? Its dishes stay in the category without a subcategory.'
+        deleteText: t('confirmDeleteSubcategory')
       }),
       items.filter((i) => i.subcategory_id === sub.id).map((i) => itemBlock(i, subs)),
       addItem(sub.id)
     )),
-    section(`as:${category.id}`, '＋ Add subcategory',
+    section(`as:${category.id}`, `＋ ${t('addSubcategory')}`,
       buildForm([
-        { key: 'name', kind: 'i18n', label: 'Subcategory name', required: true },
-        { key: 'sort_order', kind: 'number', label: 'Order', value: subs.length }
+        { key: 'name', kind: 'i18n', label: t('labelSubcategoryName'), required: true },
+        { key: 'sort_order', kind: 'number', label: t('labelOrder'), value: subs.length }
       ], {
-        saveLabel: 'Add subcategory',
+        saveLabel: t('addSubcategory'),
         onSave: async (payload) => {
           await insertRow('subcategories', 's', { category_id: category.id, ...payload })
           await refreshMenu()
@@ -385,19 +435,16 @@ function categoryBlock(category) {
 }
 
 async function publishDraft() {
-  if (!menuInfo) return
-  const hasPublished = restaurant.published_version != null
+  if (!menuId) return
 
-  const text = hasPublished
-    ? 'Publish this draft? The current published menu will be replaced for guests.'
-    : 'Publish this menu? Guests will see it right away.'
+  const text = restaurant.published_version != null ? t('publishConfirmReplace') : t('publishConfirmNew')
   if (!window.confirm(text)) return
 
   await act(async () => {
     const { error } = await supabase.rpc('publish_menu', { p_menu_id: menuId })
     if (error) throw error
     await refreshMenu()
-  }, 'Menu published')
+  }, 'menuPublished')
 }
 
 function renderMenu() {
@@ -406,32 +453,26 @@ function renderMenu() {
     [...box.querySelectorAll('details[open][data-key]')].map((node) => node.dataset.key))
 
   if (!menuId) {
-    fill(box, el('p', { class: 'empty' }, 'Could not open the menu draft. Please refresh the page.'))
+    fill(box, el('p', { class: 'empty' }, t('menuNotOpened')))
     return
   }
 
-  const published = restaurant.published_version
-  const draftVersion = menuInfo?.version ?? 0
-  const hasChanges = published == null || draftVersion > published
-
-  const status = published == null
-    ? 'Menu not published yet. Guests cannot see it.'
-    : hasChanges
-      ? 'Draft differs from the published menu. Press “Publish menu” so guests see the changes.'
-      : 'Published. Guests see this version.'
+  const status = restaurant.published_version == null
+    ? t('statusNotPublished')
+    : t(hasChanges ? 'statusDiffers' : 'statusPublished')
 
   fill(
     box,
     el('div', { class: 'publish-bar' },
       el('p', { class: 'muted' }, status),
       el('button', { type: 'button', class: 'primary', onclick: publishDraft },
-        withIcon('circle-check', 'Publish menu'))),
-    section('add-category', '＋ Add category',
+        withIcon('circle-check', t('publishMenu')))),
+    section('add-category', `＋ ${t('addCategory')}`,
       buildForm([
-        { key: 'name', kind: 'i18n', label: 'Category name', required: true },
-        { key: 'sort_order', kind: 'number', label: 'Order', value: data.categories.length }
+        { key: 'name', kind: 'i18n', label: t('labelCategoryName'), required: true },
+        { key: 'sort_order', kind: 'number', label: t('labelOrder'), value: data.categories.length }
       ], {
-        saveLabel: 'Add category',
+        saveLabel: t('addCategory'),
         onSave: async (payload) => { await insertRow('categories', 'c', payload); await refreshMenu() }
       })),
     data.categories.sort(bySort).map(categoryBlock)
@@ -452,15 +493,15 @@ function renderMenu() {
 function renderInfo() {
   const info = restaurant.info ?? {}
 
-  const details = section('info-form', 'Details', buildForm([
-    { key: 'about', kind: 'i18n-long', label: 'About the restaurant', value: info.about },
-    { key: 'address', kind: 'text', label: 'Address', value: info.address, maxLength: 200 },
-    { key: 'hours', kind: 'text', label: 'Opening hours (for example, Mon–Sun 09:00–22:00)', value: info.hours, maxLength: 200 },
-    { key: 'phone', kind: 'text', label: 'Phone', value: info.phone, maxLength: 25, placeholder: '+374 10 123456' },
-    { key: 'email', kind: 'text', label: 'Contact email', value: info.email, maxLength: 120 },
-    { key: 'website', kind: 'text', label: 'Website', value: info.website, maxLength: 200, placeholder: 'https://' }
+  const details = section('info-form', t('infoDetails'), buildForm([
+    { key: 'about', kind: 'i18n-long', label: t('labelAbout'), value: info.about },
+    { key: 'address', kind: 'text', label: t('labelAddress'), value: info.address, maxLength: 200 },
+    { key: 'hours', kind: 'text', label: t('labelHours'), value: info.hours, maxLength: 200 },
+    { key: 'phone', kind: 'text', label: t('labelPhone'), value: info.phone, maxLength: 25, placeholder: '+374 10 123456' },
+    { key: 'email', kind: 'text', label: t('labelContactEmail'), value: info.email, maxLength: 120 },
+    { key: 'website', kind: 'text', label: t('labelWebsite'), value: info.website, maxLength: 200, placeholder: 'https://' }
   ], {
-    saveLabel: 'Save details',
+    saveLabel: t('saveDetails'),
     onSave: async (payload) => {
       const { error } = await supabase.rpc('update_restaurant_info', {
         p_restaurant: restaurant.id, p_info: payload
@@ -471,12 +512,7 @@ function renderInfo() {
   }))
   details.open = true
 
-  fill(
-    $('#tab-info'),
-    el('p', { class: 'muted' },
-      'This is shown at the bottom of the guest menu. Leave a field empty to hide it. Links must start with https://.'),
-    details
-  )
+  fill($('#tab-info'), el('p', { class: 'muted' }, t('infoHint')), details)
 }
 
 // ---------- tables & QR links ----------
@@ -495,8 +531,8 @@ async function renderTables() {
   if (error) throw error
 
   const addForm = el('form', { class: 'inline-form' },
-    el('input', { type: 'text', maxlength: 20, placeholder: 'Table name, for example 5', 'aria-label': 'Table name', required: true }),
-    el('button', { type: 'submit', class: 'primary' }, withIcon('plus', 'Add table')))
+    el('input', { type: 'text', maxlength: 20, placeholder: t('tableNamePlaceholder'), 'aria-label': t('tableNameAria'), required: true }),
+    el('button', { type: 'submit', class: 'primary' }, withIcon('plus', t('addTable'))))
 
   addForm.addEventListener('submit', (event) => {
     event.preventDefault()
@@ -507,47 +543,45 @@ async function renderTables() {
       if (insertError) throw insertError
       if (!created?.length) throw new Error('forbidden')
       await renderTables()
-    }, 'Table added')
+    }, 'tableAdded')
   })
 
   fill(
     box,
     addForm,
-    el('p', { class: 'muted' },
-      'Each table has its own link. Turn it into a QR code with any QR generator and put it on the table. ' +
-      'Guests without this link can view the menu but cannot order. “New code” invalidates the old QR.'),
+    el('p', { class: 'muted' }, t('tablesHint')),
     rows.length ? rows.map((row) => {
-      const link = el('input', { type: 'text', readonly: true, value: tableLink(row.token), 'aria-label': `Link for table ${row.label}` })
+      const link = el('input', { type: 'text', readonly: true, value: tableLink(row.token), 'aria-label': `${t('linkAria')} ${row.label}` })
       return el('div', { class: 'table-row' },
         el('strong', {}, row.label), link,
         el('button', {
           type: 'button', class: 'ghost',
           onclick: async () => {
-            try { await navigator.clipboard.writeText(link.value); notify('Link copied') }
-            catch { link.select(); notify('Copy the link manually', true) }
+            try { await navigator.clipboard.writeText(link.value); notify(t('linkCopied')) }
+            catch { link.select(); notify(t('copyManually'), true) }
           }
-        }, withIcon('copy', 'Copy')),
+        }, withIcon('copy', t('copy'))),
         el('button', {
           type: 'button', class: 'ghost',
           onclick: () => {
-            if (window.confirm('The old QR will stop working. Continue?')) {
+            if (window.confirm(t('confirmNewCode'))) {
               act(async () => {
                 const { error: rotateError } = await supabase.rpc('rotate_table_token', { p_table: row.id })
                 if (rotateError) throw rotateError
                 await renderTables()
-              }, 'Code updated')
+              }, 'codeUpdated')
             }
           }
-        }, withIcon('rotate', 'New code')),
+        }, withIcon('rotate', t('newCode'))),
         el('button', {
           type: 'button', class: 'danger',
           onclick: () => {
-            if (window.confirm(`Delete table ${row.label}?`)) {
-              act(async () => { await deleteRow('restaurant_tables', row.id); await renderTables() }, 'Table deleted')
+            if (window.confirm(`${t('confirmDeleteTable')} ${row.label}?`)) {
+              act(async () => { await deleteRow('restaurant_tables', row.id); await renderTables() }, 'tableDeleted')
             }
           }
-        }, withIcon('trash', 'Delete')))
-    }) : el('p', { class: 'empty' }, 'No tables yet.'))
+        }, withIcon('trash', t('delete'))))
+    }) : el('p', { class: 'empty' }, t('noTables')))
 }
 
 // ---------- staff ----------
@@ -558,8 +592,8 @@ async function renderStaff() {
   if (error) throw error
 
   const addForm = el('form', { class: 'inline-form' },
-    el('input', { type: 'email', placeholder: 'staff email', 'aria-label': 'Staff email', required: true }),
-    el('button', { type: 'submit', class: 'primary' }, withIcon('plus', 'Add')))
+    el('input', { type: 'email', placeholder: t('staffEmailPlaceholder'), 'aria-label': t('staffEmailAria'), required: true }),
+    el('button', { type: 'submit', class: 'primary' }, withIcon('plus', t('add'))))
 
   addForm.addEventListener('submit', (event) => {
     event.preventDefault()
@@ -569,32 +603,31 @@ async function renderStaff() {
       })
       if (addError) throw addError
       await renderStaff()
-    }, 'Staff member added')
+    }, 'staffAdded')
   })
 
   fill(
     box,
-    el('p', { class: 'muted' },
-      'Staff only see the order window (staff.html). Accounts are created in advance by the platform administrator.'),
+    el('p', { class: 'muted' }, t('staffHint')),
     addForm,
     rows.map((row) => el('div', { class: 'list-row' },
       el('span', {}, row.email),
-      el('span', { class: 'badge' }, row.role === 'owner' ? 'owner' : 'staff'),
+      el('span', { class: 'badge' }, t(row.role === 'owner' ? 'roleOwner' : 'roleStaff')),
       row.role === 'staff'
         ? el('button', {
           type: 'button', class: 'danger',
           onclick: () => {
-            if (window.confirm(`Remove ${row.email}?`)) {
+            if (window.confirm(`${t('confirmRemove')} ${row.email}?`)) {
               act(async () => {
                 const { error: removeError } = await supabase.rpc('remove_staff', {
                   p_restaurant: restaurant.id, p_user: row.user_id
                 })
                 if (removeError) throw removeError
                 await renderStaff()
-              }, 'Access removed')
+              }, 'accessRemoved')
             }
           }
-        }, withIcon('trash', 'Remove'))
+        }, withIcon('trash', t('remove')))
         : el('span', {})))
   )
 }
@@ -608,47 +641,38 @@ async function renderLog() {
     .eq('restaurant_id', restaurant.id).order('created_at', { ascending: false }).limit(50)
   if (error) throw error
 
-  const ACTIONS = { INSERT: 'added', UPDATE: 'changed', DELETE: 'deleted' }
+  const ACTIONS = { INSERT: 'actAdded', UPDATE: 'actChanged', DELETE: 'actDeleted' }
   const TABLES = {
-    categories: 'Category', subcategories: 'Subcategory', menu_items: 'Dish', item_variants: 'Variant',
-    restaurant_tables: 'Table', restaurant_members: 'Staff access'
+    categories: 'logCategory', subcategories: 'logSubcategory', menu_items: 'logDish',
+    item_variants: 'logVariant', restaurant_tables: 'logTable', restaurant_members: 'logStaff'
   }
 
   fill(
     box,
-    el('p', { class: 'muted' }, 'The last 50 changes. The log cannot be edited.'),
+    el('p', { class: 'muted' }, t('logHint')),
     rows.length ? rows.map((row) => {
       const record = row.new_row ?? row.old_row ?? {}
       const title = label(record.name) !== '—' ? label(record.name) : (record.label ?? '')
-      const who = row.user_id === user.id ? 'you' : (row.user_id ? row.user_id.slice(0, 8) : 'platform')
+      const who = row.user_id === user.id ? t('you') : (row.user_id ? row.user_id.slice(0, 8) : t('platform'))
 
       return el('div', { class: 'log-row' },
-        el('span', { class: 'muted' }, [icon('clock'), el('span', { text: new Date(row.created_at).toLocaleString('en-GB') })]),
-        el('span', {}, `${TABLES[row.table_name] ?? row.table_name} ${ACTIONS[row.action] ?? row.action}`),
+        el('span', { class: 'muted' }, [icon('clock'), el('span', { text: new Date(row.created_at).toLocaleString(LOCALES[lang]) })]),
+        el('span', {}, `${t(TABLES[row.table_name] ?? row.table_name)}: ${t(ACTIONS[row.action] ?? row.action)}`),
         el('strong', {}, title),
         el('span', { class: 'muted' }, [icon('user'), el('span', { text: who })]))
-    }) : el('p', { class: 'empty' }, 'No changes yet.'))
+    }) : el('p', { class: 'empty' }, t('noChanges')))
 }
 
 // ---------- security ----------
 
 function renderSecurity() {
+  const plan = t(restaurant.plan === 'standard' ? 'planStandard' : 'planFree')
+
   fill(
     $('#tab-security'),
-    el('p', {}, [icon('gear'), el('span', { text: `Plan: ${restaurant.plan === 'standard' ? 'Standard' : 'Free'} (changed only by the platform administrator).` })]),
-    el('p', {}, [
-      icon('shield-halved'),
-      el('span', {
-        text: restaurant.require_mfa
-          ? 'Two-factor protection is on: changes are possible only after signing in with an app code.'
-          : 'Two-factor protection is turned off by the platform administrator.'
-      })
-    ]),
-    el('ul', { class: 'tips' },
-      el('li', {}, 'Only the owner changes the menu, tables and staff. Staff see only orders.'),
-      el('li', {}, 'Every change is written to the log together with the account.'),
-      el('li', {}, 'If you suspect a password leak, change the password and press “New code” for each table.'),
-      el('li', {}, 'Do not share your account with staff: give each person their own account.')))
+    el('p', {}, [icon('gear'), el('span', { text: `${t('planLabel')}: ${plan} ${t('planNote')}` })]),
+    el('p', {}, [icon('shield-halved'), el('span', { text: t(restaurant.require_mfa ? 'mfaOn' : 'mfaOff') })]),
+    el('ul', { class: 'tips' }, ['tip1', 'tip2', 'tip3', 'tip4'].map((key) => el('li', {}, t(key)))))
 }
 
 async function renderOrdersTab() {
@@ -658,6 +682,9 @@ async function renderOrdersTab() {
   fill(box, ordersView({
     orders,
     status: ordersStatus,
+    t,
+    lang,
+    locale: LOCALES[lang],
     onStatus: (value) => {
       ordersStatus = value
       openTab('orders')
@@ -667,24 +694,14 @@ async function renderOrdersTab() {
 
 // ---------- tabs ----------
 
-const TAB_ICON = {
-  menu: 'utensils',
-  orders: 'receipt',
-  info: 'circle-info',
-  tables: 'table',
-  staff: 'user',
-  log: 'chart-line',
-  security: 'shield-halved'
-}
-
-const TAB_LABEL = {
-  menu: 'Menu',
-  orders: 'Orders',
-  info: 'Restaurant info',
-  tables: 'Tables & QR',
-  staff: 'Staff',
-  log: 'Change log',
-  security: 'Security'
+const TABS = {
+  menu: { icon: 'utensils', text: 'tabMenu' },
+  orders: { icon: 'receipt', text: 'tabOrders' },
+  info: { icon: 'circle-info', text: 'tabInfo' },
+  tables: { icon: 'table', text: 'tabTables' },
+  staff: { icon: 'user', text: 'tabStaff' },
+  log: { icon: 'chart-line', text: 'tabLog' },
+  security: { icon: 'shield-halved', text: 'tabSecurity' }
 }
 
 const loaders = {
@@ -698,6 +715,7 @@ const loaders = {
 }
 
 async function openTab(name) {
+  currentTab = name
   document.querySelectorAll('.tabs button').forEach((button) => {
     button.classList.toggle('active', button.dataset.tab === name)
   })
@@ -713,9 +731,69 @@ async function openTab(name) {
 
 function decorateTabs() {
   document.querySelectorAll('.tabs button').forEach((button) => {
-    const name = button.dataset.tab
-    button.replaceChildren(icon(TAB_ICON[name]), el('span', { text: TAB_LABEL[name] }))
+    const tab = TABS[button.dataset.tab]
+    button.replaceChildren(icon(tab.icon), el('span', { text: t(tab.text) }))
   })
+}
+
+// ---------- static texts and language switch ----------
+
+function setPanelHeader() {
+  if (!restaurant || !user) return
+  $('#panel-title').textContent = `${t('panelTitle')} · ${restaurant.slug}`
+  $('#panel-meta').textContent = `${user.email} · ${t(restaurant.plan === 'standard' ? 'planStandard' : 'planFree')}`
+}
+
+// Texts that come from admin.html or stay on screen between renders.
+function applyStatic() {
+  document.documentElement.lang = lang
+  document.title = t('panelTitle')
+
+  const texts = {
+    '#login-view h1': 'loginTitle',
+    '#login-view > p.muted': 'loginHint',
+    'label[for="email"]': 'email',
+    'label[for="password"]': 'password',
+    '#login-form button': 'signIn',
+    '#mfa-view h1': 'mfaTitle',
+    'label[for="mfa-code"]': 'mfaCodeLabel',
+    '#mfa-form button': 'mfaConfirm',
+    '#mfa-logout': 'signOut',
+    '#logout': 'signOut'
+  }
+  for (const [selector, key] of Object.entries(texts)) {
+    const node = $(selector)
+    if (node) node.textContent = t(key)
+  }
+
+  // the paragraph also holds the <code> with the key: change only its text node
+  $('#mfa-enroll p').firstChild.textContent = `${t('mfaManual')} `
+  $('#mfa-qr').alt = t('qrAlt')
+  $('#mfa-text').textContent = t(mfaMode === 'enroll' ? 'mfaEnrollText' : 'mfaVerifyText')
+  $('#login-status').textContent = loginKey ? t(loginKey) : ''
+
+  document.querySelectorAll('.lang-switch button').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.lang === lang))
+  })
+
+  decorateTabs()
+  setPanelHeader()
+}
+
+async function setLanguage(next) {
+  if (next === lang) return
+  lang = next
+  try { localStorage.setItem(LANG_KEY, lang) } catch { /* ignore */ }
+
+  applyStatic()
+  if (!$('#panel-view').hidden) await openTab(currentTab)
+}
+
+function languageSwitch() {
+  return el('div', { class: 'lang-switch', role: 'group', 'aria-label': 'Language' },
+    ADMIN_LANGS.map((code) => el('button', {
+      type: 'button', 'data-lang': code, onclick: () => setLanguage(code)
+    }, code.toUpperCase())))
 }
 
 // ---------- screens & authentication ----------
@@ -724,31 +802,27 @@ function show(view) {
   for (const id of ['login-view', 'mfa-view', 'panel-view']) $(`#${id}`).hidden = id !== view
 }
 
-function showLogin(message = '') {
+function showLogin(key = '') {
   show('login-view')
-  $('#login-status').textContent = message
+  loginKey = key
+  $('#login-status').textContent = key ? t(key) : ''
 }
 
 async function showPanel() {
   show('panel-view')
-  $('#panel-title').textContent = `Admin panel · ${restaurant.slug}`
-  $('#panel-meta').textContent = `${user.email} · ${restaurant.plan === 'standard' ? 'Standard' : 'Free'}`
+  setPanelHeader()
   await openTab('menu')
 }
 
 async function startMfa(mode) {
   show('mfa-view')
+  mfaMode = mode
   $('#mfa-status').textContent = ''
   $('#mfa-code').value = ''
   $('#mfa-enroll').hidden = mode !== 'enroll'
+  $('#mfa-text').textContent = t(mode === 'enroll' ? 'mfaEnrollText' : 'mfaVerifyText')
 
-  if (mode === 'verify') {
-    $('#mfa-text').textContent = 'Enter the code from your authenticator app.'
-    return
-  }
-
-  $('#mfa-text').textContent =
-    'Two-factor authentication is required to protect the menu. Scan the QR code with an authenticator app (Google Authenticator, Aegis, 1Password) and enter the code.'
+  if (mode === 'verify') return
 
   const { data: factors } = await supabase.auth.mfa.listFactors()
   for (const factor of factors?.all ?? []) {
@@ -757,7 +831,7 @@ async function startMfa(mode) {
 
   const { data: enrolled, error } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Admin panel' })
   if (error) {
-    $('#mfa-status').textContent = 'Could not start 2FA setup. Please refresh the page.'
+    $('#mfa-status').textContent = t('mfaSetupFailed')
     return
   }
 
@@ -766,42 +840,32 @@ async function startMfa(mode) {
   $('#mfa-secret').textContent = enrolled.totp.secret
 }
 
-let mfaFactorId = null
-let mfaMode = 'verify'
-
 async function afterAuth(sessionUser) {
   user = sessionUser
 
   const { data: found, error } = await supabase
     .from('restaurants').select('id, slug, plan, require_mfa, info').eq('slug', slug).maybeSingle()
-  if (error || !found) return showLogin('Restaurant not found.')
-
-  const { data: live } = await supabase
-    .from('menus').select('version').eq('restaurant_id', found.id).eq('status', 'published')
-    .order('version', { ascending: false }).limit(1).maybeSingle()
-  found.published_version = live?.version ?? null
+  if (error || !found) return showLogin('notFound')
 
   const { data: membership } = await supabase
     .from('restaurant_members').select('role').eq('restaurant_id', found.id).eq('user_id', user.id).maybeSingle()
 
   if (!membership) {
     await supabase.auth.signOut()
-    return showLogin('This account has no access to this restaurant.')
+    return showLogin('noAccess')
   }
   if (membership.role !== 'owner') {
     await supabase.auth.signOut()
-    return showLogin('The admin panel is for owners only. Staff use the order window (staff.html).')
+    return showLogin('ownerOnly')
   }
 
   restaurant = found
-  role = membership.role
 
   if (restaurant.require_mfa) {
     const { data: level } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel()
 
     if (level?.currentLevel !== 'aal2') {
-      mfaMode = level?.nextLevel === 'aal2' ? 'verify' : 'enroll'
-      return startMfa(mfaMode)
+      return startMfa(level?.nextLevel === 'aal2' ? 'verify' : 'enroll')
     }
   }
 
@@ -812,7 +876,8 @@ $('#login-form').addEventListener('submit', async (event) => {
   event.preventDefault()
   const submit = event.currentTarget.querySelector('button[type="submit"]')
   submit.disabled = true
-  $('#login-status').textContent = 'Signing in…'
+  loginKey = 'signingIn'
+  $('#login-status').textContent = t(loginKey)
 
   try {
     const { data: session, error } = await supabase.auth.signInWithPassword({
@@ -824,7 +889,7 @@ $('#login-form').addEventListener('submit', async (event) => {
     await afterAuth(session.user)
   } catch (error) {
     console.error('Login failed:', error)
-    showLogin('Sign-in failed. Check your email and password.')
+    showLogin('signInFailed')
   } finally {
     submit.disabled = false
   }
@@ -847,7 +912,7 @@ $('#mfa-form').addEventListener('submit', async (event) => {
     await afterAuth(user)
   } catch (error) {
     console.error('2FA failed:', error)
-    $('#mfa-status').textContent = 'The code did not match. Check the time on your phone and try again.'
+    $('#mfa-status').textContent = t('mfaWrong')
   } finally {
     submit.disabled = false
   }
@@ -857,7 +922,7 @@ async function logout() {
   await supabase.auth.signOut()
   user = null
   restaurant = null
-  showLogin('You have signed out.')
+  showLogin('signedOut')
 }
 
 $('#logout').addEventListener('click', logout)
@@ -868,10 +933,13 @@ document.querySelectorAll('.tabs button').forEach((button) => {
 })
 
 supabase.auth.onAuthStateChange((event) => {
-  if (event === 'SIGNED_OUT') showLogin()
+  if (event === 'SIGNED_OUT' && !$('#panel-view').hidden) showLogin()
 })
 
-decorateTabs()
+$('#login-view').prepend(languageSwitch())
+$('#mfa-view').prepend(languageSwitch())
+$('#logout').before(languageSwitch())
+applyStatic()
 
 const { data: sessionData } = await supabase.auth.getSession()
 

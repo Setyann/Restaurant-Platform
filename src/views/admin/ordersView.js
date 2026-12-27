@@ -4,27 +4,14 @@ import { el } from '../../ui/dom.js'
 // its items and the full status timeline. Everything is inserted as text.
 const DAYS = 90
 const STATUSES = ['all', 'new', 'preparing', 'ready', 'served', 'cancelled']
-const STATUS_LABEL = {
-    new: 'New', preparing: 'Preparing', ready: 'Ready', served: 'Served', cancelled: 'Cancelled'
+const STATUS_KEY = {
+    new: 'stNew', preparing: 'stPreparing', ready: 'stReady', served: 'stServed', cancelled: 'stCancelled'
 }
-const ACTOR = { guest: 'guest', staff: 'staff', system: 'system' }
+const ACTOR_KEY = { guest: 'actorGuest', staff: 'actorStaff', system: 'actorSystem' }
 
-function pickName(value) {
-    return value?.ru || value?.en || value?.hy || '—'
-}
-
-function money(amount, currency) {
-    try {
-        return new Intl.NumberFormat('en', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount)
-    } catch {
-        return `${amount} ${currency}`
-    }
-}
-
-function when(iso) {
-    return new Date(iso).toLocaleString('en-GB', {
-        day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
-    })
+// Russian filter buttons are plural; a single order needs the singular form.
+const RU_SINGLE = {
+    new: 'Новый', preparing: 'Готовится', ready: 'Готов', served: 'Подан', cancelled: 'Отменён'
 }
 
 // Loads orders of the last 90 days with their items and status history.
@@ -61,90 +48,99 @@ export async function loadOrders(supabase, restaurantId, status = 'all') {
     return orders.map((order) => ({ ...order, events: byOrder.get(order.id) ?? [] }))
 }
 
-function itemsList(items, currency) {
-    if (items.length === 0) return el('p', { class: 'muted', text: 'No items.' })
+export function ordersView({ orders, status, onStatus, t, lang, locale }) {
+    const pickName = (value) => value?.[lang] || value?.ru || value?.en || value?.hy || '—'
 
-    return el('ul', { class: 'order-items' }, items.map((line) => {
-        const variant = line.variant_name ? ` · ${pickName(line.variant_name)}` : ''
-        return el('li', {}, [
-            el('span', { text: `${line.quantity}× ${pickName(line.name)}${variant}` }),
-            el('span', { class: 'muted', text: money(line.unit_price * line.quantity, currency) })
-        ])
-    }))
-}
+    const statusName = (value) =>
+        (lang === 'ru' && RU_SINGLE[value]) || (STATUS_KEY[value] ? t(STATUS_KEY[value]) : value)
 
-function timeline(events) {
-    if (events.length === 0) {
-        return el('p', {
-            class: 'muted',
-            text: 'No status history: this order was placed before history tracking was added.'
-        })
+    const actorName = (value) => t(ACTOR_KEY[value] ?? 'unknown')
+
+    const money = (amount, currency) => {
+        try {
+            return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount)
+        } catch {
+            return `${amount} ${currency}`
+        }
     }
 
-    return el('ol', { class: 'timeline' }, events.map((event) => {
-        const change = event.from_status
-            ? `${STATUS_LABEL[event.from_status] ?? event.from_status} → ${STATUS_LABEL[event.to_status] ?? event.to_status}`
-            : `Created: ${STATUS_LABEL[event.to_status] ?? event.to_status}`
+    const when = (iso) => new Date(iso).toLocaleString(locale, {
+        day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+    })
 
-        return el('li', {}, [
-            el('span', { class: 'muted', text: when(event.created_at) }),
-            el('span', { text: change }),
-            el('span', { class: 'muted', text: `by ${ACTOR[event.actor] ?? event.actor}` }),
-            event.reason ? el('span', { class: 'reason', text: `Reason: ${event.reason}` }) : null
+    const itemsList = (items, currency) => {
+        if (items.length === 0) return el('p', { class: 'muted', text: t('noItems') })
+
+        return el('ul', { class: 'order-items' }, items.map((line) => {
+            const variant = line.variant_name ? ` · ${pickName(line.variant_name)}` : ''
+            return el('li', {}, [
+                el('span', { text: `${line.quantity}× ${pickName(line.name)}${variant}` }),
+                el('span', { class: 'muted', text: money(line.unit_price * line.quantity, currency) })
+            ])
+        }))
+    }
+
+    const timeline = (events) => {
+        if (events.length === 0) return el('p', { class: 'muted', text: t('historyEmpty') })
+
+        return el('ol', { class: 'timeline' }, events.map((event) => {
+            const change = event.from_status
+                ? `${statusName(event.from_status)} → ${statusName(event.to_status)}`
+                : `${t('created')}: ${statusName(event.to_status)}`
+
+            return el('li', {}, [
+                el('span', { class: 'muted', text: when(event.created_at) }),
+                el('span', { text: change }),
+                el('span', { class: 'muted', text: actorName(event.actor) }),
+                event.reason ? el('span', { class: 'reason', text: `${t('reason')}: ${event.reason}` }) : null
+            ])
+        }))
+    }
+
+    const orderCard = (order) => {
+        const summary = el('summary', { class: 'order-summary' }, [
+            el('strong', { text: `#${order.order_number}` }),
+            el('span', { text: `${t('table')} ${order.table_label}` }),
+            el('span', { class: 'muted', text: t(order.fulfillment === 'takeaway' ? 'takeaway' : 'dineIn') }),
+            el('span', { class: `status status-${order.status}`, text: statusName(order.status) }),
+            el('span', { class: 'muted', text: when(order.created_at) }),
+            el('span', { class: 'amount', text: money(order.total, order.currency) })
         ])
-    }))
-}
 
-function orderCard(order) {
-    const cancelled = order.status === 'cancelled'
+        const cancelInfo = order.status === 'cancelled' && order.cancel_reason
+            ? el('p', {
+                class: 'reason',
+                text: `${t('cancelledBy')} (${actorName(order.cancelled_by)}): ${order.cancel_reason}`
+            })
+            : null
 
-    const summary = el('summary', { class: 'order-summary' }, [
-        el('strong', { text: `#${order.order_number}` }),
-        el('span', { text: `Table ${order.table_label}` }),
-        el('span', { class: 'muted', text: order.fulfillment === 'takeaway' ? 'Takeaway' : 'Dine-in' }),
-        el('span', { class: `status status-${order.status}`, text: STATUS_LABEL[order.status] ?? order.status }),
-        el('span', { class: 'muted', text: when(order.created_at) }),
-        el('span', { class: 'amount', text: money(order.total, order.currency) })
-    ])
-
-    const cancelInfo = cancelled && order.cancel_reason
-        ? el('p', {
-            class: 'reason',
-            text: `Cancelled by ${ACTOR[order.cancelled_by] ?? 'unknown'}: ${order.cancel_reason}`
-        })
-        : null
-
-    return el('details', { class: 'order' }, [
-        summary,
-        el('div', { class: 'order-body' }, [
-            itemsList(order.order_items ?? [], order.currency),
-            order.note ? el('p', { class: 'note', text: `Comment: ${order.note}` }) : null,
-            cancelInfo,
-            el('h4', { text: 'Status history' }),
-            timeline(order.events)
+        return el('details', { class: 'order' }, [
+            summary,
+            el('div', { class: 'order-body' }, [
+                itemsList(order.order_items ?? [], order.currency),
+                order.note ? el('p', { class: 'note', text: `${t('comment')}: ${order.note}` }) : null,
+                cancelInfo,
+                el('h4', { text: t('statusHistory') }),
+                timeline(order.events)
+            ])
         ])
-    ])
-}
+    }
 
-export function ordersView({ orders, status, onStatus }) {
-    const filters = el('nav', { class: 'filters', 'aria-label': 'Filter by status' },
+    const filters = el('nav', { class: 'filters' },
         STATUSES.map((value) => el('button', {
             type: 'button',
             class: value === status ? 'active' : '',
-            text: value === 'all' ? 'All' : STATUS_LABEL[value],
+            text: t(value === 'all' ? 'filterAll' : STATUS_KEY[value]),
             onclick: () => onStatus(value)
         })))
 
     const list = orders.length
         ? orders.map(orderCard)
-        : [el('p', { class: 'empty', text: 'No orders for this filter in the last 90 days.' })]
+        : [el('p', { class: 'empty', text: t('noOrdersFilter') })]
 
     return el('div', {}, [
-        el('p', {
-            class: 'muted',
-            text: 'Orders from the last 90 days, newest first. Open an order to see its items and every status change.'
-        }),
+        el('p', { class: 'muted', text: t('ordersHint') }),
         filters,
         el('div', { class: 'order-list' }, list)
     ])
-}   
+}
