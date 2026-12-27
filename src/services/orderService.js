@@ -3,11 +3,11 @@ import { toOrderItems, normalizeNote } from '../utils/cart.js'
 import { parseOrderError } from '../utils/orderErrors.js'
 
 // Creates the order. The database returns guest_secret once; the caller must keep it.
-export async function placeOrder({ slug, token, note, cart, requestId }) {
+export async function placeOrder({ slug, token, note, fulfillment, cart, requestId }) {
   const { data, error } = await supabase.rpc('place_order', {
     p_slug: slug,
     p_table_token: token,
-    p_fulfillment: 'dine_in',
+    p_fulfillment: fulfillment === 'takeaway' ? 'takeaway' : 'dine_in',
     p_note: normalizeNote(note),
     p_items: toOrderItems(cart),
     p_request_id: requestId

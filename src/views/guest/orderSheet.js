@@ -18,12 +18,39 @@ export function renderCartBar({ count, total, currency, formatPrice, orderText, 
   ])
 }
 
+// Dine-in (knob left, label on the left) or takeaway (knob right, label on the right).
+// It updates itself, so the sheet is not re-rendered and the slide stays smooth.
+function fulfillmentSwitch({ value, orderText, onChange }) {
+  let takeaway = value === 'takeaway'
+  const left = el('span', { class: 'fulfillment-label left', text: orderText('fulfillDineIn') })
+  const right = el('span', { class: 'fulfillment-label right', text: orderText('fulfillTakeaway') })
+  const button = el('button', { type: 'button', class: 'switch', role: 'switch' },
+    el('span', { class: 'switch-knob' }))
+
+  const paint = () => {
+    button.setAttribute('aria-checked', String(takeaway))
+    button.setAttribute('aria-label', orderText('fulfillTakeaway'))
+    left.classList.toggle('off', takeaway)
+    right.classList.toggle('off', !takeaway)
+  }
+
+  button.addEventListener('click', () => {
+    takeaway = !takeaway
+    paint()
+    onChange(takeaway ? 'takeaway' : 'dine_in')
+  })
+
+  paint()
+  return el('div', { class: 'fulfillment' }, [left, button, right])
+}
+
 // The order sheet has two states: the cart being edited, or the confirmation
 // after a successful send. Every value is inserted as text.
 export function renderOrderSheet({
   result,
   cart,
   note,
+  fulfillment,
   error,
   sending,
   total,
@@ -34,6 +61,7 @@ export function renderOrderSheet({
   onClose,
   onQty,
   onNote,
+  onFulfillment,
   onSubmit
 }) {
   const overlay = el('div', { class: 'overlay', onclick: onClose })
@@ -127,6 +155,7 @@ export function renderOrderSheet({
         }, icon('xmark'))
       ]),
       el('ul', { class: 'order-lines' }, lines),
+      fulfillmentSwitch({ value: fulfillment, orderText, onChange: onFulfillment }),
       el('label', { class: 'order-field' }, [
         el('span', { text: orderText('comment') }),
         textarea

@@ -48,6 +48,8 @@ export const ORDER_TEXT = {
     reviewOpen: 'Գնահատել',
     reviewRestaurantRequired: 'Ռեստորանի գնահատականը պարտադիր է։',
     stockLow: 'Սպառվում է',
+    fulfillDineIn: 'Տեղում',
+    fulfillTakeaway: 'Տանելու',
   },
   ru: {
     scanToOrder: 'Чтобы заказать, отсканируйте QR-код на вашем столе.',
@@ -97,6 +99,8 @@ export const ORDER_TEXT = {
     reviewOpen: 'Оценить',
     reviewRestaurantRequired: 'Оценка ресторана обязательна.',
     stockLow: 'Заканчивается',
+    fulfillDineIn: 'В зале',
+    fulfillTakeaway: 'С собой',
   },
   en: {
     scanToOrder: 'Scan the QR code on your table to order.',
@@ -146,6 +150,8 @@ export const ORDER_TEXT = {
     reviewOpen: 'Review',
     reviewRestaurantRequired: 'A rating for the restaurant is required.',
     stockLow: 'Running low',
+    fulfillDineIn: 'Dine-in',
+    fulfillTakeaway: 'Takeaway',
   }
 }
 

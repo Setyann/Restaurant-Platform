@@ -96,6 +96,7 @@ const orderState = {
   error: '',
   result: null,
   note: '',
+  fulfillment: 'dine_in',
   requestId: null,
   trackError: '',
   reviewOpen: false,
@@ -302,6 +303,7 @@ function renderOrderUI() {
       result: orderState.result,
       cart,
       note: orderState.note,
+      fulfillment: orderState.fulfillment,
       error: orderState.error,
       sending: orderState.sending,
       total,
@@ -312,6 +314,10 @@ function renderOrderUI() {
       onClose: closeOrder,
       onQty: changeLine,
       onNote: (value) => { orderState.note = value },
+      onFulfillment: (value) => {
+        orderState.fulfillment = value
+        orderState.requestId = null // a different order is a different submission
+      },
       onSubmit: submitOrder
     }))
   }
@@ -340,6 +346,7 @@ async function submitOrder() {
       slug: restaurant.slug,
       token: tableToken,
       note: orderState.note,
+      fulfillment: orderState.fulfillment,
       cart,
       requestId: orderState.requestId
     })
@@ -364,6 +371,7 @@ async function submitOrder() {
     }
     cart = []
     orderState.note = ''
+    orderState.fulfillment = 'dine_in'
     orderState.requestId = null
   } catch (error) {
     console.error('Order failed:', error)
