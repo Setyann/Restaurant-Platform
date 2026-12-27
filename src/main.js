@@ -374,6 +374,42 @@ async function submitOrder() {
   }
 }
 
+// Re-renders only the menu part. The order sheet, cart bar and status banner
+// live in #order-root and stay untouched, so an open sheet or typed comment survives.
+function refreshMenuOnly() {
+  const current = app.querySelector('main')
+  if (!current) return renderMenu()
+
+  const fresh = renderMenuView({
+    restaurant,
+    menu,
+    language: currentLanguage,
+    supportedLanguages,
+    canOrder,
+    formatPrice,
+    orderText,
+    onLanguage: setLanguage,
+    onAdd: addItemToCart
+  })
+
+  const orderRoot = current.querySelector('#order-root')
+  const footer = current.querySelector('footer')
+  const menuNode = fresh.querySelector('.menu-content')
+  const oldMenu = current.querySelector('.menu-content')
+  const oldHeader = current.querySelector('.restaurant-header')
+  const newHeader = fresh.querySelector('.restaurant-header')
+  const oldLangs = current.querySelector('.language-switcher')
+  const newLangs = fresh.querySelector('.language-switcher')
+
+  oldMenu.replaceWith(menuNode)
+  oldHeader.replaceWith(newHeader)
+  oldLangs.replaceWith(newLangs)
+
+  // Footer is outside the menu; refresh it too, it can change with info edits.
+  if (footer) footer.replaceWith(renderFooter({ info: menuData.info, language: currentLanguage, getLocalizedText: localize }))
+  if (!orderRoot) renderOrderUI()
+}
+
 async function refreshTracking({ force = false } = {}) {
   const tracking = orderState.tracking
   if (!tracking || isFinalStatus(tracking.status)) return
@@ -425,7 +461,7 @@ setInterval(async () => {
       menuVersion = fresh.menu.version
       Object.assign(menuData, fresh);
       ({ restaurant, menu } = menuData)
-      renderMenu()
+      refreshMenuOnly()
     }
   } catch (error) {
     console.error('Menu refresh failed:', error)
