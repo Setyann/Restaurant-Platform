@@ -21,12 +21,13 @@ try {
 } catch { /* storage unavailable */ }
 
 const t = (key) => ADMIN_TEXT[lang][key] ?? ADMIN_TEXT.en[key] ?? key
+// Sign-in and 2FA screens are always in English.
+const en = (key) => ADMIN_TEXT.en[key] ?? key
 
 let restaurant = null
 let user = null
 let ordersStatus = 'all'
 let currentTab = 'menu'
-let loginKey = ''
 let mfaFactorId = null
 let mfaMode = 'verify'
 let menuId = null
@@ -749,28 +750,7 @@ function applyStatic() {
   document.documentElement.lang = lang
   document.title = t('panelTitle')
 
-  const texts = {
-    '#login-view h1': 'loginTitle',
-    '#login-view > p.muted': 'loginHint',
-    'label[for="email"]': 'email',
-    'label[for="password"]': 'password',
-    '#login-form button': 'signIn',
-    '#mfa-view h1': 'mfaTitle',
-    'label[for="mfa-code"]': 'mfaCodeLabel',
-    '#mfa-form button': 'mfaConfirm',
-    '#mfa-logout': 'signOut',
-    '#logout': 'signOut'
-  }
-  for (const [selector, key] of Object.entries(texts)) {
-    const node = $(selector)
-    if (node) node.textContent = t(key)
-  }
-
-  // the paragraph also holds the <code> with the key: change only its text node
-  $('#mfa-enroll p').firstChild.textContent = `${t('mfaManual')} `
-  $('#mfa-qr').alt = t('qrAlt')
-  $('#mfa-text').textContent = t(mfaMode === 'enroll' ? 'mfaEnrollText' : 'mfaVerifyText')
-  $('#login-status').textContent = loginKey ? t(loginKey) : ''
+  $('#logout').textContent = t('signOut')
 
   document.querySelectorAll('.lang-switch button').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.lang === lang))
@@ -804,8 +784,7 @@ function show(view) {
 
 function showLogin(key = '') {
   show('login-view')
-  loginKey = key
-  $('#login-status').textContent = key ? t(key) : ''
+  $('#login-status').textContent = key ? en(key) : ''
 }
 
 async function showPanel() {
@@ -820,7 +799,7 @@ async function startMfa(mode) {
   $('#mfa-status').textContent = ''
   $('#mfa-code').value = ''
   $('#mfa-enroll').hidden = mode !== 'enroll'
-  $('#mfa-text').textContent = t(mode === 'enroll' ? 'mfaEnrollText' : 'mfaVerifyText')
+  $('#mfa-text').textContent = en(mode === 'enroll' ? 'mfaEnrollText' : 'mfaVerifyText')
 
   if (mode === 'verify') return
 
@@ -831,7 +810,7 @@ async function startMfa(mode) {
 
   const { data: enrolled, error } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Admin panel' })
   if (error) {
-    $('#mfa-status').textContent = t('mfaSetupFailed')
+    $('#mfa-status').textContent = en('mfaSetupFailed')
     return
   }
 
@@ -876,8 +855,7 @@ $('#login-form').addEventListener('submit', async (event) => {
   event.preventDefault()
   const submit = event.currentTarget.querySelector('button[type="submit"]')
   submit.disabled = true
-  loginKey = 'signingIn'
-  $('#login-status').textContent = t(loginKey)
+  $('#login-status').textContent = en('signingIn')
 
   try {
     const { data: session, error } = await supabase.auth.signInWithPassword({
@@ -903,8 +881,11 @@ $('#mfa-form').addEventListener('submit', async (event) => {
   try {
     let factorId = mfaFactorId
     if (mfaMode === 'verify') {
-      const { data: factors } = await supabase.auth.mfa.listFactors()
+      const { data: factors, error: listError } = await supabase.auth.mfa.listFactors()
+      if (listError) throw listError
       factorId = factors?.totp?.[0]?.id
+      // no verified factor to check the code against: set one up instead
+      if (!factorId) return await startMfa('enroll')
     }
 
     const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: $('#mfa-code').value.trim() })
@@ -912,7 +893,7 @@ $('#mfa-form').addEventListener('submit', async (event) => {
     await afterAuth(user)
   } catch (error) {
     console.error('2FA failed:', error)
-    $('#mfa-status').textContent = t('mfaWrong')
+    $('#mfa-status').textContent = en('mfaWrong')
   } finally {
     submit.disabled = false
   }
@@ -936,8 +917,6 @@ supabase.auth.onAuthStateChange((event) => {
   if (event === 'SIGNED_OUT' && !$('#panel-view').hidden) showLogin()
 })
 
-$('#login-view').prepend(languageSwitch())
-$('#mfa-view').prepend(languageSwitch())
 $('#logout').before(languageSwitch())
 applyStatic()
 

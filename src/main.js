@@ -52,38 +52,25 @@ const TRACK_MAX_AGE_MS = 12 * 60 * 60 * 1000
 
 document.body.classList.toggle('has-ordering', canOrder)
 
-function loadTracking() {
+// Every order placed from this phone is kept for 12 hours or until dismissed.
+function loadOrders() {
   try {
     const saved = JSON.parse(localStorage.getItem(TRACK_KEY) ?? 'null')
-    if (
-      saved &&
-      isUuid(saved.id) &&
-      typeof saved.secret === 'string' &&
-      Date.now() - saved.savedAt < TRACK_MAX_AGE_MS
-    ) {
-      return {
-        id: saved.id,
-        number: saved.number,
-        table: saved.table,
-        status: saved.status,
-        secret: saved.secret,
-        canCancel: false,
-        cancelReason: ''
-      }
-    }
+    const list = Array.isArray(saved) ? saved : [saved] // older versions saved one order
+    return list
+      .filter((o) => o && isUuid(o.id) && typeof o.secret === 'string' &&
+        Date.now() - o.savedAt < TRACK_MAX_AGE_MS)
+      .map((o) => ({ ...o, canCancel: false, cancelReason: o.cancelReason ?? '', error: '' }))
   } catch {
     // storage unavailable: tracking just won't survive a reload
+    return []
   }
-  return null
 }
 
-function saveTracking() {
+function saveOrders() {
   try {
-    if (orderState.tracking) {
-      localStorage.setItem(TRACK_KEY, JSON.stringify({ ...orderState.tracking, savedAt: Date.now() }))
-    } else {
-      localStorage.removeItem(TRACK_KEY)
-    }
+    if (orderState.orders.length) localStorage.setItem(TRACK_KEY, JSON.stringify(orderState.orders))
+    else localStorage.removeItem(TRACK_KEY)
   } catch {
     // ignore
   }
@@ -98,10 +85,9 @@ const orderState = {
   note: '',
   fulfillment: 'dine_in',
   requestId: null,
-  trackError: '',
-  reviewOpen: false,
-  reviewSent: false,
-  tracking: orderingEnabled ? loadTracking() : null
+  reviewFor: null,
+  reviewNode: null,
+  orders: orderingEnabled ? loadOrders() : []
 }
 
 const defaultLanguage = restaurant.primaryLanguage
@@ -192,68 +178,105 @@ function renderMenu() {
   renderOrderUI()
 }
 
-function statusBannerNode() {
-  return renderStatusBar({
-    tracking: orderState.tracking,
+// All own orders, newest first, in one scrollable block at the top.
+function statusStack() {
+  const { orders } = orderState
+  if (orders.length === 0) return null
+
+  const cards = orders.map((order) => renderStatusBar({
+    tracking: order,
     orderText,
-    error: orderState.trackError,
-    reviewSent: orderState.reviewSent,
-    onDismiss: () => {
-      orderState.tracking = null
-      saveTracking()
-      renderOrderUI()
-      orderState.reviewSent = false
-    },
-    onCancel: cancelTracked,
-    onReview: openReview
-  })
+    error: order.error,
+    reviewSent: order.reviewSent,
+    onDismiss: () => removeOrder(order),
+    onCancel: () => cancelTracked(order),
+    onReview: () => openReview(order)
+  }))
+
+  const track = el('div', { class: 'order-track' }, cards)
+  if (orders.length === 1) return el('div', { class: 'order-stack' }, [track])
+
+  const dots = orders.map((order, index) => el('button', {
+    type: 'button',
+    class: 'order-dot',
+    'aria-label': `${orderText('orderNumber')}${order.number}`,
+    onclick: () => track.scrollTo({ left: index * track.clientWidth, behavior: 'smooth' })
+  }))
+
+  const mark = (active) => dots.forEach((dot, index) => dot.classList.toggle('active', index === active))
+  mark(Math.max(0, orders.findIndex((order) => order.id === orderState.slideId)))
+
+  track.addEventListener('scroll', () => {
+    const index = Math.round(track.scrollLeft / track.clientWidth)
+    if (!orders[index]) return
+    orderState.slideId = orders[index].id
+    mark(index)
+  }, { passive: true })
+
+  return el('div', { class: 'order-stack' }, [track, el('div', { class: 'order-dots' }, dots)])
 }
 
-// Temporary: a plain confirmation. The reason field comes in the next step.
-async function cancelTracked() {
-  const tracking = orderState.tracking
-  if (!tracking?.canCancel) return
+// Keeps the menu from hiding under the status block.
+function fitStack(root) {
+  const stack = root.querySelector('.order-stack')
+  document.body.style.paddingTop = stack ? `${stack.offsetHeight}px` : ''
+
+  const track = stack?.querySelector('.order-track')
+  const index = orderState.orders.findIndex((order) => order.id === orderState.slideId)
+  if (track && index > 0) track.scrollLeft = index * track.clientWidth
+}
+
+function removeOrder(order) {
+  orderState.orders = orderState.orders.filter((entry) => entry !== order)
+  saveOrders()
+  renderOrderUI()
+}
+
+async function cancelTracked(order) {
+  if (!order.canCancel) return
 
   const reason = await askCancelReason(currentLanguage)
   if (!reason) return
 
-  orderState.trackError = ''
+  order.error = ''
 
   try {
-    await guestCancelOrder(tracking.id, tracking.secret, reason)
+    await guestCancelOrder(order.id, order.secret, reason)
   } catch (error) {
     console.error('Guest cancel failed:', error)
-    orderState.trackError = orderText(errorKey(error.code))
+    order.error = orderText(errorKey(error.code))
   }
 
-  await refreshTracking({ force: true })
+  await refreshOrder(order)
+  renderOrderUI()
 }
 
-function openReview() {
-  orderState.reviewOpen = true
+function openReview(order) {
+  orderState.reviewFor = order
+  orderState.reviewNode = null
   renderOrderUI()
 }
 
 function closeReview() {
-  orderState.reviewOpen = false
+  orderState.reviewFor = null
+  orderState.reviewNode = null
   renderOrderUI()
 }
 
 async function sendReview(payload) {
-  const tracking = orderState.tracking
-  if (!tracking) return
+  const order = orderState.reviewFor
+  if (!order) return
 
   try {
-    await submitReviews(tracking.id, tracking.secret, payload)
-    orderState.reviewOpen = false
-    orderState.reviewSent = true
+    await submitReviews(order.id, order.secret, payload)
+    order.reviewSent = true
+    saveOrders()
   } catch (error) {
     console.error('Review failed:', error)
-    orderState.trackError = orderText(errorKey(error.code))
-    orderState.reviewOpen = false
+    order.error = orderText(errorKey(error.code))
   }
 
-  renderOrderUI()
+  closeReview()
 }
 
 function openOrder() {
@@ -278,13 +301,12 @@ function renderOrderUI() {
   const root = document.querySelector('#order-root')
   if (!root || !orderingEnabled) return
 
-  document.body.classList.toggle('has-tracking', Boolean(orderState.tracking))
-
   if (!canOrder) {
     root.replaceChildren(...[
-      statusBannerNode(),
+      statusStack(),
       el('p', { class: 'order-notice', text: orderText('scanToOrder') })
     ].filter(Boolean))
+    fitStack(root)
     return
   }
 
@@ -292,7 +314,7 @@ function renderOrderUI() {
   const currency = cart[0]?.currency
   const total = cartTotal(cart)
 
-  const nodes = [statusBannerNode()]
+  const nodes = [statusStack()]
 
   if (count > 0 && !orderState.open) {
     nodes.push(renderCartBar({ count, total, currency, formatPrice, orderText, onOpen: openOrder }))
@@ -322,15 +344,18 @@ function renderOrderUI() {
     }))
   }
 
-  if (orderState.reviewOpen) {
-    nodes.push(renderReviewForm({
+  if (orderState.reviewFor) {
+    // the same node is reused, so a status update does not wipe a typed review
+    orderState.reviewNode ??= renderReviewForm({
       orderText,
       onClose: closeReview,
       onSubmit: sendReview
-    }))
+    })
+    nodes.push(orderState.reviewNode)
   }
 
   root.replaceChildren(...nodes.filter(Boolean))
+  fitStack(root)
 }
 
 async function submitOrder() {
@@ -358,16 +383,19 @@ async function submitOrder() {
       table: result.table_label
     }
     if (result.guest_secret) {
-      orderState.tracking = {
+      orderState.slideId = null
+      orderState.orders.unshift({
         id: result.order_id,
         number: result.order_number,
         table: result.table_label,
         status: 'new',
         secret: result.guest_secret,
+        savedAt: Date.now(),
         canCancel: true,
-        cancelReason: ''
-      }
-      saveTracking()
+        cancelReason: '',
+        error: ''
+      })
+      saveOrders()
     }
     cart = []
     orderState.note = ''
@@ -418,36 +446,37 @@ function refreshMenuOnly() {
   if (!orderRoot) renderOrderUI()
 }
 
-async function refreshTracking({ force = false } = {}) {
-  const tracking = orderState.tracking
-  if (!tracking || isFinalStatus(tracking.status)) return
+// Reads one order. Returns true when something visible changed.
+async function refreshOrder(order) {
+  if (isFinalStatus(order.status)) return false
 
   try {
-    const data = await getGuestOrder(tracking.id, tracking.secret)
-
-    const before = JSON.stringify([tracking.status, tracking.canCancel, tracking.cancelReason])
-    tracking.status = data.status
-    tracking.canCancel = Boolean(data.can_cancel)
-    tracking.cancelReason = data.cancel_reason ?? ''
-    const after = JSON.stringify([tracking.status, tracking.canCancel, tracking.cancelReason])
-
-    // Re-render only when something changed: a re-render every 5 seconds
-    // would reset the comment field and any button the guest is pressing.
-    if (force || before !== after) {
-      if (before !== after) orderState.trackError = ''
-      saveTracking()
-      renderOrderUI()
-    }
+    const data = await getGuestOrder(order.id, order.secret)
+    const state = () => JSON.stringify([order.status, order.canCancel, order.cancelReason])
+    const before = state()
+    order.status = data.status
+    order.canCancel = Boolean(data.can_cancel)
+    order.cancelReason = data.cancel_reason ?? ''
+    if (before === state()) return false
+    order.error = ''
+    return true
   } catch (error) {
     if (error.code === 'not_found') {
       // Order is gone or the secret does not match: stop tracking it.
-      orderState.tracking = null
-      orderState.trackError = ''
-      saveTracking()
-      renderOrderUI()
-      return
+      orderState.orders = orderState.orders.filter((entry) => entry !== order)
+      return true
     }
     console.error('Status refresh failed:', error)
+    return false
+  }
+}
+
+// Re-render only when something changed, so typing is not interrupted.
+async function refreshTracking() {
+  const changed = await Promise.all(orderState.orders.map(refreshOrder))
+  if (changed.some(Boolean)) {
+    saveOrders()
+    renderOrderUI()
   }
 }
 

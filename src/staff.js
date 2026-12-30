@@ -1,4 +1,5 @@
 import './staff.css'
+import './staff-dialog.css'
 import * as service from './services/staffService.js'
 import { hasFeature } from './utils/plans.js'
 import { nextStatus, canCancel } from './utils/orderStatus.js'
@@ -10,6 +11,7 @@ import { STAFF_TEXT, STAFF_LANGS } from './utils/staffText.js'
 const LANG_KEY = 'staff-language'
 
 const t = (key) => STAFF_TEXT[lang][key] ?? STAFF_TEXT.en[key] ?? key
+const en = (key) => STAFF_TEXT.en[key] ?? key
 
 const slug = new URLSearchParams(window.location.search).get('restaurant') || 'demo'
 const POLL_MS = 5000
@@ -50,7 +52,7 @@ try {
 
 function pickName(value) {
   if (!value || typeof value !== 'object') return ''
-  return value.ru || value.en || value.hy || ''
+  return value[lang] || value.ru || value.en || value.hy || ''
 }
 
 function formatMoney(amount, currency) {
@@ -136,11 +138,11 @@ function showBoard(locked) {
 async function checkAccess(user) {
   try {
     const found = await service.findRestaurant(slug)
-    if (!found) return showLogin(t('notFound'))
+    if (!found) return showLogin(en('notFound'))
 
     const role = await service.getMembershipRole(found.id, user.id)
     if (!STAFF_ROLES.includes(role)) {
-      return showLogin(t('noAccess'))
+      return showLogin(en('noAccess'))
     }
 
     restaurant = found
@@ -153,7 +155,7 @@ async function checkAccess(user) {
     }
   } catch (error) {
     console.error('Access check failed:', error)
-    showLogin(t('checkFailed'))
+    showLogin(en('checkFailed'))
   }
 }
 
@@ -270,7 +272,7 @@ $('#login-form').addEventListener('submit', async (event) => {
     await checkAccess(user)
   } catch (error) {
     console.error('Login failed:', error)
-    showLogin(t('signInFailed'))
+    showLogin(en('signInFailed'))
   } finally {
     submit.disabled = false
   }
@@ -278,7 +280,7 @@ $('#login-form').addEventListener('submit', async (event) => {
 
 $('#logout-button').addEventListener('click', async () => {
   await service.signOut()
-  showLogin(t('signedOut'))
+  showLogin(en('signedOut'))
 })
 
 soundButton.addEventListener('click', () => {
