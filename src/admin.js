@@ -6,6 +6,7 @@ import {
 import { icon } from './ui/icon.js'
 import { loadOrders, ordersView } from './views/admin/ordersView.js'
 import { ADMIN_TEXT, ADMIN_LANGS } from './utils/adminText.js'
+import { addTranslateButton } from './ui/aiTranslate.js'
 
 const slug = new URLSearchParams(window.location.search).get('restaurant') || 'demo'
 const $ = (selector) => document.querySelector(selector)
@@ -133,6 +134,31 @@ async function act(task, successKey) {
   }
 }
 
+const BUSY_TEXT = {
+  save: { hy: 'Պահպանվում է…', ru: 'Сохраняю…', en: 'Saving…' },
+  remove: { hy: 'Ջնջվում է…', ru: 'Удаляю…', en: 'Deleting…' }
+}
+
+// Runs one action per form: the pressed button shows a spinner and every button
+// of the form is locked, so a second click cannot create or delete twice.
+async function busy(form, button, kind, task) {
+  if (form.dataset.busy) return
+  form.dataset.busy = 'true'
+
+  const buttons = [...form.querySelectorAll('button')]
+  const content = [...button.childNodes]
+  buttons.forEach((entry) => { entry.disabled = true })
+  button.replaceChildren(icon('spinner', { spin: true }), el('span', { text: BUSY_TEXT[kind][lang] }))
+
+  try {
+    await task()
+  } finally {
+    delete form.dataset.busy
+    button.replaceChildren(...content)
+    buttons.forEach((entry) => { entry.disabled = false })
+  }
+}
+
 // ---------- database helpers (RLS hides rows => 0 rows, not an error, so we check) ----------
 
 async function insertRow(table, prefix, payload) {
@@ -216,21 +242,25 @@ function buildForm(spec, { onSave, onDelete, saveLabel = t('save'), deleteText }
     buttons.append(el('button', {
       type: 'button',
       class: 'danger',
-      onclick: () => {
-        if (window.confirm(deleteText)) act(onDelete, 'deleted')
+      onclick: (event) => {
+        const button = event.currentTarget
+        if (window.confirm(deleteText)) busy(form, button, 'remove', () => act(onDelete, 'deleted'))
       }
     }, withIcon('trash', t('delete'))))
   }
 
   form.append(buttons)
+  if (restaurant?.plan === 'standard' && spec.some((f) => f.kind === 'i18n')) {
+    addTranslateButton(form, restaurant.id, lang)
+  }
 
   form.addEventListener('submit', (event) => {
     event.preventDefault()
-    act(async () => {
+    busy(form, buttons.querySelector('[type="submit"]'), 'save', () => act(async () => {
       const payload = {}
       for (const [key, read] of readers) payload[key] = read()
       await onSave(payload)
-    }, 'saved')
+    }, 'saved'))
   })
 
   return form
