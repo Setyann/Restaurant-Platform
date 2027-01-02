@@ -4,9 +4,11 @@ import {
   LANGUAGES, buildI18n, newSourceId, parsePrice, normalizeCurrency
 } from './utils/i18n.js'
 import { icon } from './ui/icon.js'
+import { stockPanel } from './ui/stockPanel.js'
 import { loadOrders, ordersView } from './views/admin/ordersView.js'
 import { ADMIN_TEXT, ADMIN_LANGS } from './utils/adminText.js'
 import { addTranslateButton } from './ui/aiTranslate.js'
+import { PLANS, normalizePlan, hasFeature } from './utils/plans.js'
 
 const slug = new URLSearchParams(window.location.search).get('restaurant') || 'demo'
 const $ = (selector) => document.querySelector(selector)
@@ -93,7 +95,23 @@ const UNKNOWN_ERROR = {
   en: 'The action failed. Please try again.'
 }
 
+const LIMIT_TEXT = {
+  item_limit: {
+    hy: 'Free սակագնում առավելագույնը 15 ուտեստ է։ Lite-ում սահմանափակում չկա։',
+    ru: 'На Free можно не больше 15 блюд. В Lite без ограничений.',
+    en: 'Free allows up to 15 dishes. Lite has no limit.'
+  },
+  plan_feature: {
+    hy: 'Այս հնարավորությունը հասանելի է Lite սակագնից։',
+    ru: 'Эта функция доступна с тарифа Lite.',
+    en: 'This feature starts with the Lite plan.'
+  }
+}
+
 function explain(error) {
+  const limit = Object.keys(LIMIT_TEXT).find((key) => String(error?.message).includes(key))
+  if (limit) return LIMIT_TEXT[limit][lang]
+
   const text = String(error?.message ?? '')
   const known = Object.keys(ERROR_KEYS).find((key) => text.includes(key))
   if (known) return t(ERROR_KEYS[known])
@@ -350,7 +368,7 @@ function itemFields(item, subcategoryId, subs) {
       key: 'subcategory_id', kind: 'select', label: t('labelSubcategory'), value: item?.subcategory_id ?? subcategoryId ?? '',
       options: [{ value: '', label: t('noSubcategory') }, ...subs.map((s) => ({ value: s.id, label: label(s.name) }))]
     }] : []),
-    {
+    ...(hasFeature(restaurant.plan, 'stockStatus') ? [{
       key: 'stock_status', kind: 'select', label: t('labelStatus'),
       value: item?.stock_status ?? 'available',
       options: [
@@ -358,7 +376,7 @@ function itemFields(item, subcategoryId, subs) {
         { value: 'low', label: t('stLow') },
         { value: 'out', label: t('stOut') }
       ]
-    },
+    }] : []),
     { key: 'sort_order', kind: 'number', label: t('labelOrder'), value: item?.sort_order ?? 0 }
   ]
 }
@@ -508,6 +526,10 @@ function renderMenu() {
       })),
     data.categories.sort(bySort).map(categoryBlock)
   )
+
+  if (hasFeature(restaurant.plan, 'stockStatus')) {
+    box.prepend(stockPanel(restaurant.id, () => lang))
+  }
 
   box.querySelectorAll('details[data-key]').forEach((node) => {
     if (open.has(node.dataset.key)) node.open = true
@@ -697,7 +719,7 @@ async function renderLog() {
 // ---------- security ----------
 
 function renderSecurity() {
-  const plan = t(restaurant.plan === 'standard' ? 'planStandard' : 'planFree')
+  const plan = PLANS[normalizePlan(restaurant.plan)].label
 
   fill(
     $('#tab-security'),
@@ -772,7 +794,7 @@ function decorateTabs() {
 function setPanelHeader() {
   if (!restaurant || !user) return
   $('#panel-title').textContent = `${t('panelTitle')} · ${restaurant.slug}`
-  $('#panel-meta').textContent = `${user.email} · ${t(restaurant.plan === 'standard' ? 'planStandard' : 'planFree')}`
+  $('#panel-meta').textContent = `${user.email} · ${PLANS[normalizePlan(restaurant.plan)].label}`
 }
 
 // Texts that come from admin.html or stay on screen between renders.

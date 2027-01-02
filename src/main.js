@@ -488,14 +488,14 @@ if (orderingEnabled) {
 }
 
 const MENU_POLL_MS = 10000
-let menuVersion = menuData.menu.version
+let menuSnapshot = JSON.stringify(menuData.menu)
 
 setInterval(async () => {
   if (document.hidden) return
   try {
     const fresh = await getMenu(restaurant.slug)
-    if (fresh?.status === 'ok' && fresh.menu.version !== menuVersion) {
-      menuVersion = fresh.menu.version
+    if (fresh?.status === 'ok' && JSON.stringify(fresh.menu) !== menuSnapshot) {
+      menuSnapshot = JSON.stringify(fresh.menu)
       Object.assign(menuData, fresh);
       ({ restaurant, menu } = menuData)
       refreshMenuOnly()

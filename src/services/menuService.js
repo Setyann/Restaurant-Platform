@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient.js'
+import { hasFeature } from '../utils/plans.js'
 
 const EMPTY_MENU = { version: 0, categories: [], subcategories: [], items: [] }
 
@@ -34,6 +35,11 @@ export async function getMenu(slug) {
     // A restaurant without a published menu is valid: it shows the empty-menu notice.
     const menu = publishedMenu ? await loadMenuContent(publishedMenu) : EMPTY_MENU
 
+    // statuses stay in the database, so moving back up restores them
+    if (!hasFeature(row.plan, 'stockStatus')) {
+      for (const item of menu.items) item.stockStatus = 'available'
+    }
+
     return {
       status: 'ok',
       plan: row.plan ?? 'free',
@@ -44,7 +50,7 @@ export async function getMenu(slug) {
         name: row.name,
         description: row.description ?? {},
         primaryLanguage: row.primary_language,
-        supportedLanguages: row.supported_languages,
+        supportedLanguages: hasFeature(row.plan, 'allLanguages') ? row.supported_languages : [row.primary_language],
         branding: { accentColor: row.accent_color }
       },
       menu

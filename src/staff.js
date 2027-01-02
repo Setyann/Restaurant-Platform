@@ -5,6 +5,7 @@ import { hasFeature } from './utils/plans.js'
 import { nextStatus, canCancel } from './utils/orderStatus.js'
 import { el, clear } from './ui/dom.js'
 import { icon } from './ui/icon.js'
+import { stockPanel } from './ui/stockPanel.js'
 import { askCancelReason, STAFF_REASONS } from './views/common/cancelDialog.js'
 import { STAFF_TEXT, STAFF_LANGS } from './utils/staffText.js'
 
@@ -150,6 +151,9 @@ async function checkAccess(user) {
     showBoard(!allowed)
 
     if (allowed) {
+      if (!document.querySelector('.stock-panel')) {
+        $('#columns').before(stockPanel(found.id, () => lang))
+      }
       await refresh()
       startPolling()
     }

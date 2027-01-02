@@ -1,0 +1,8 @@
+.stock-panel { margin: 16px 20px; border: 1px solid #2c2c2c; border-radius: 16px; background: #141414; color: #f2f2f2; }
+.stock-panel summary { padding: 16px 20px; font-weight: 600; cursor: pointer; }
+.stock-list { padding: 0 20px 12px; }
+.stock-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid #2c2c2c; }
+.stock-buttons { display: flex; gap: 6px; }
+.stock-choice { min-width: 64px; min-height: 44px; padding: 0 12px; background: transparent; color: #f2f2f2; border: 1px solid #3a3a3a; border-radius: 999px; font: inherit; cursor: pointer; }
+.stock-choice[aria-pressed="true"] { background: #f2f2f2; color: #111; border-color: #f2f2f2; }
+.stock-choice:disabled { opacity: 0.5; }

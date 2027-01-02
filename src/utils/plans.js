@@ -1,8 +1,9 @@
-// Plan -> features. The database enforces the same rules (place_order checks the
-// plan); this file only decides what the UI shows.
+// Plan -> features. The database enforces the limits (place_order, plan_limits);
+// this file decides what the UI shows.
 export const PLANS = {
-  free: { label: 'Free', ordering: false, staffWindow: false },
-  standard: { label: 'Standard', ordering: true, staffWindow: true }
+  free: { label: 'Free', ordering: false, staffWindow: false, stockStatus: false, allLanguages: false },
+  lite: { label: 'Lite', ordering: false, staffWindow: false, stockStatus: true, allLanguages: true },
+  standard: { label: 'Standard', ordering: true, staffWindow: true, stockStatus: true, allLanguages: true }
 }
 
 export function normalizePlan(plan) {
